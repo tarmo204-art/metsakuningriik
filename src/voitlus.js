@@ -55,15 +55,19 @@ function fightTick(h, dt) {
   if (Math.random() < dt * .6) h.fv += rnd(-.15, .15);
   // alad
   const lo = h.gz - h.gzW / 2, hi = h.gz + h.gzW / 2, inG = h.ten >= lo && h.ten <= hi, red = h.ten >= .93, slack = h.ten <= .07;
-  if (inG && hold) { h.cT += dt; const c2 = Math.min(5, 1 + Math.floor(h.cT / 1.1)); if (c2 > h.combo) { h.combo = c2; h.comboAt = performance.now(); if (typeof sfx === 'function') sfx('chime') } }
-  else if (!inG) { h.cT = 0; h.combo = 1 }
+  // kombo: rohelisel hoides kasvab iga 0,8 s (kuni x10), rohelisest välja → katkeb
+  if (inG && hold) {
+    h.cT += dt; const c2 = Math.min(10, 1 + Math.floor(h.cT / .8));
+    if (c2 > h.combo) { h.combo = c2; h.comboAt = performance.now(); h.bestCombo = Math.max(h.bestCombo || 1, c2); if (typeof sfx === 'function') sfx(c2 >= 5 ? 'coin' : 'chime');
+      if (c2 === 5 || c2 === 10) { fxText(FX.w * .5, FX.h * .36, c2 === 10 ? '🔥 MEGA KOMBO!' : '⚡ SUPER KOMBO!', c2 === 10 ? '#ff8a3a' : '#ffe27a', 26); try { navigator.vibrate && navigator.vibrate([20, 30, 20]) } catch (e) { } } }
+  } else if (!inG) { if (h.combo >= 3) { h.lostAt = performance.now(); h.lostC = h.combo } h.cT = 0; h.combo = 1 }
   // kahju
   h.tick += dt;
   if (h.tick >= .22) {
     h.tick = 0;
     if (hold && !red) {
-      const crit = inG && Math.random() < .12, amt = Math.max(1, Math.round((inG ? 30 : 13) * .22 * h.combo * h.pow * (crit ? 2 : 1) * rnd(.85, 1.15)));
-      h.hp -= amt; h.floats.push({ v: amt, x: h.fx + rnd(-.03, .03), life: 1, crit });
+      const crit = inG && Math.random() < .12, amt = Math.max(1, Math.round((inG ? 30 : 13) * .22 * (1 + (h.combo - 1) * .45) * h.pow * (crit ? 2 : 1) * rnd(.85, 1.15)));
+      h.hp -= amt; h.floats.push({ v: amt, x: h.fx + rnd(-.03, .03), life: 1, crit, cb: h.combo });
       if (h.floats.length > 8) h.floats.shift();
     }
   }
@@ -73,7 +77,7 @@ function fightTick(h, dt) {
   if (slack && !hold) { h.slackT += dt; if (h.slackT > 2.2) { h.done = true; FV.loss = { k: 'slack' }; doLose('Nöör jäi liiga lõdvaks ja kala ujus minema. Hoia „KERI“ all, et pinge püsiks.'); return } }
   else h.slackT = Math.max(0, h.slackT - dt * 2);
   h.needle = h.ten;
-  if (h.hp <= 0) { h.hp = 0; h.done = true; h.hits = h.need; doLand() }
+  if (h.hp <= 0) { h.hp = 0; h.done = true; h.hits = h.need; FV.bestCombo = h.bestCombo || 1; doLand() }
 }
 function fightDraw(c, w, h, t, tip) {
   const hk = FV.hook; if (!hk || hk.hpMax == null) return;
@@ -111,7 +115,7 @@ function fightDraw(c, w, h, t, tip) {
     f.life -= .016; if (f.life <= 0) continue;
     const yy = hy - 18 - (1 - f.life) * 40, xx = w * (.22 + .56 * f.x);
     c.globalAlpha = Math.min(1, f.life * 2); c.font = `900 ${f.crit ? 26 : 20}px "Alegreya Sans", system-ui, sans-serif`; c.textAlign = 'center';
-    c.lineWidth = 4; c.strokeStyle = 'rgba(40,0,0,.75)'; c.strokeText('-' + f.v, xx, yy); c.fillStyle = f.crit ? '#ffd25a' : '#ff6a5a'; c.fillText('-' + f.v, xx, yy); c.globalAlpha = 1;
+    c.lineWidth = 4; c.strokeStyle = 'rgba(40,0,0,.75)'; c.strokeText('-' + f.v, xx, yy); c.fillStyle = f.crit ? '#ffd25a' : f.cb >= 5 ? '#ff9a3a' : '#ff6a5a'; c.fillText('-' + f.v, xx, yy); c.globalAlpha = 1;
   }
   hk.floats = hk.floats.filter(f => f.life > 0);
   // pingeriba üleval
@@ -128,10 +132,26 @@ function fightDraw(c, w, h, t, tip) {
   circ(c, rx, ry, 13, 'rgba(10,30,40,.9)'); c.strokeStyle = '#c8d4da'; c.lineWidth = 2; c.beginPath(); c.arc(rx, ry, 9, 0, 7); c.stroke();
   c.beginPath(); c.moveTo(rx, ry); c.lineTo(rx + Math.cos(spin) * 9, ry + Math.sin(spin) * 9); c.stroke();
   // kombo
+  const now2 = performance.now(), cx = w * .82, cy = h * .3;
+  // kombo-ring: täitub järgmise kombo poole, kui hoiad rohelisel
+  const inG2 = hk.ten >= hk.gz - hk.gzW / 2 && hk.ten <= hk.gz + hk.gzW / 2, prog = hk.combo >= 10 ? 1 : (hk.cT % .8) / .8;
+  const cc = hk.combo >= 10 ? '#ff6a2a' : hk.combo >= 7 ? '#ff9a3a' : hk.combo >= 5 ? '#ffd23a' : hk.combo >= 3 ? '#fff08a' : '#bff6ff';
+  const rr = Math.min(36, w * .085);
+  c.lineCap = 'round'; c.lineWidth = 5; c.strokeStyle = 'rgba(0,0,0,.45)'; c.beginPath(); c.arc(cx, cy - 10, rr, 0, 7); c.stroke();
+  if (inG2 && (hk.hold || now2 < hk.pulseUntil)) { c.strokeStyle = cc; c.shadowColor = cc; c.shadowBlur = 10; c.beginPath(); c.arc(cx, cy - 10, rr, -Math.PI / 2, -Math.PI / 2 + prog * 6.283); c.stroke(); c.shadowBlur = 0 }
   if (hk.combo > 1) {
-    const k = Math.min(1, (performance.now() - hk.comboAt) / 250), s = 1 + (1 - k) * .6;
-    c.save(); c.translate(w * .8, h * .3); c.scale(s, s); c.font = '900 38px "Alegreya Sans", system-ui, sans-serif'; c.textAlign = 'center';
-    c.lineWidth = 6; c.strokeStyle = 'rgba(60,30,0,.8)'; c.strokeText('x' + hk.combo, 0, 0); g = c.createLinearGradient(0, -30, 0, 4); g.addColorStop(0, '#fff2a0'); g.addColorStop(1, '#ffb030'); c.fillStyle = g; c.fillText('x' + hk.combo, 0, 0); c.restore();
+    const k = Math.min(1, (now2 - hk.comboAt) / 260), s = 1 + (1 - k) * .7, shake = (1 - k) * 4;
+    c.save(); c.translate(cx + rnd(-shake, shake), cy - 4 + rnd(-shake, shake)); c.scale(s, s);
+    if (hk.combo >= 5) { const fg = c.createRadialGradient(0, -10, 2, 0, -10, rr * 1.4); fg.addColorStop(0, cc + '88'); fg.addColorStop(1, cc + '00'); c.fillStyle = fg; c.beginPath(); c.arc(0, -10, rr * 1.4, 0, 7); c.fill() } // kuma
+    c.font = `900 ${hk.combo >= 10 ? 36 : 32}px "Alegreya Sans", system-ui, sans-serif`; c.textAlign = 'center';
+    c.lineWidth = 6; c.strokeStyle = 'rgba(60,20,0,.85)'; c.strokeText('x' + hk.combo, 0, 0);
+    g = c.createLinearGradient(0, -28, 0, 4); g.addColorStop(0, '#ffffff'); g.addColorStop(.45, cc); g.addColorStop(1, hk.combo >= 5 ? '#ff7a20' : '#ffb030'); c.fillStyle = g; c.fillText('x' + hk.combo, 0, 0);
+    c.font = '900 11px "Alegreya Sans", system-ui, sans-serif'; c.lineWidth = 3; c.strokeText('KOMBO', 0, 15); c.fillStyle = cc; c.fillText('KOMBO', 0, 15);
+    c.restore();
+    if (hk.combo >= 5 && Math.random() < .3) FX.drops.push({ x: cx + rnd(-rr, rr), y: cy + rnd(-rr, 0), vx: rnd(-20, 20), vy: rnd(-60, -20), life: .6, r: rnd(1.2, 2.2) });
+  } else if (hk.lostAt && now2 - hk.lostAt < 900) {
+    const a = 1 - (now2 - hk.lostAt) / 900; c.globalAlpha = a; c.font = '800 13px "Alegreya Sans", system-ui, sans-serif'; c.textAlign = 'center';
+    c.lineWidth = 3; c.strokeStyle = 'rgba(0,0,0,.7)'; c.strokeText(`Kombo x${hk.lostC} katkes`, cx, cy + 6 - (1 - a) * 10); c.fillStyle = '#c8d4da'; c.fillText(`Kombo x${hk.lostC} katkes`, cx, cy + 6 - (1 - a) * 10); c.globalAlpha = 1;
   }
   // hoiatused keskel
   const red = hk.ten >= .93, slack = hk.ten <= .07;
@@ -174,3 +194,9 @@ const fightUp = () => { if (FV.hook && FV.hook.hold) { fightHold(false); const b
 document.addEventListener('keydown', e => { if (e.key === ' ' && FV.open && FV.phase === 'reel' && !e.repeat) { e.preventDefault(); e.stopImmediatePropagation(); fightHold(true) } else if (e.key === ' ' && FV.phase === 'reel') { e.preventDefault(); e.stopImmediatePropagation() } }, true);
 document.addEventListener('keyup', e => { if (e.key === ' ') fightUp() }, true);
 document.addEventListener('contextmenu', e => { if (e.target.closest && e.target.closest('#fvPull')) e.preventDefault() });
+
+// parim kombo püügi lõpus
+{
+  const _fl = fxLand;
+  fxLand = function (r) { _fl.apply(this, arguments); const b = FV.bestCombo || 1; FV.bestCombo = 0; if (b >= 5 && r && r.kind === 'fish') setTimeout(() => toast(`${b >= 10 ? '🔥' : '⚡'} Parim kombo: x${b}!`, 'good'), 900) };
+}
