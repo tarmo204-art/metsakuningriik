@@ -87,7 +87,7 @@ document.head.insertAdjacentHTML('beforeend', `<style>
 .kt-stage .knife.cut{transform:rotate(-58deg) translate(-26px,24px)}
 .kt-stage .pt{position:absolute;pointer-events:none;width:9px;height:12px;border-radius:50% 50% 50% 50%/60% 60% 40% 40%;animation:ktPt .7s ease-out forwards}
 .kt-stage .hint{position:absolute;left:0;right:0;bottom:10px;text-align:center;font-weight:800;color:#fff3dc;text-shadow:0 2px 6px rgba(0,0,0,.7);font-size:14px;pointer-events:none}
-.kt-stage .pf{position:absolute;top:14px;left:50%;transform:translateX(-50%);font-weight:900;font-size:18px;color:#7fffb0;text-shadow:0 2px 8px rgba(0,0,0,.6);pointer-events:none;animation:ktPf .6s ease-out forwards}
+.kt-stage .pf{position:absolute;top:14px;left:50%;transform:translateX(-50%);font-weight:900;font-size:18px;color:#7fffb0;text-shadow:0 2px 8px rgba(0,0,0,.6);pointer-events:none;animation:ktPf 1s ease-out forwards}
 .kt-prec{position:relative;height:16px;border-radius:999px;background:rgba(0,0,0,.4);box-shadow:inset 0 0 0 1px rgba(134,205,224,.2);overflow:hidden}
 .kt-prec .z{position:absolute;top:0;bottom:0;border-radius:999px;background:linear-gradient(90deg,rgba(127,224,160,.35),rgba(127,224,160,.7),rgba(127,224,160,.35));box-shadow:0 0 10px rgba(127,224,160,.5)}
 .kt-prec .m{position:absolute;top:-2px;bottom:-2px;width:5px;margin-left:-2px;border-radius:3px;background:#fff6dc;box-shadow:0 0 8px #ffe08a}
@@ -303,7 +303,7 @@ function ktHit(ev) {
     const cbN = Math.min(10, J.combo), gold = cbN >= 5;
     for (let i = 0; i < (precise ? 7 + cbN : 4); i++) { const p = document.createElement('span'); p.className = 'pt' + (gold && i % 3 === 0 ? ' gold' : ''); p.style.left = x + 'px'; p.style.top = y + 'px'; p.style.background = gold && i % 3 === 0 ? '#ffd65a' : cols[i % cols.length];
       p.style.setProperty('--dx', (Math.random() * 120 - 60) + 'px'); p.style.setProperty('--dy', (-30 - Math.random() * 70) + 'px'); p.style.setProperty('--r', (Math.random() * 360) + 'deg'); st.appendChild(p); setTimeout(() => p.remove(), 720) }
-    if (precise) { const f = document.createElement('span'); f.className = 'pf'; f.textContent = 'Täpne!'; st.appendChild(f); setTimeout(() => f.remove(), 620) }
+    if (precise) { const f = document.createElement('span'); f.className = 'pf'; f.textContent = 'Täpne!'; st.appendChild(f); setTimeout(() => f.remove(), 1020) }
     ktStageFx(J, st, x, y, precise);
   }
   ktComboUi(J, cbPrev);
@@ -489,8 +489,8 @@ function csUpdate(J) {
 }
 function csStageDone(J, i) {
   const s = J.st[i], acc = Math.round(s.precise / Math.max(1, s.clicks) * 100), st = document.getElementById('ktStage');
-  if (s.clicks && s.precise === s.clicks && st) { const b = document.createElement('span'); b.className = 'kt-big perf'; b.textContent = '✨ PERFEKTNE ETAPP!'; st.appendChild(b); setTimeout(() => b.remove(), 1400); if (typeof sfx === 'function') sfx('coin') }
-  if (st) { const b = document.createElement('span'); b.className = 'cs-done'; b.innerHTML = `✓ ${CS_ST[i].n} tehtud · täpsus ${acc}%`; st.appendChild(b); setTimeout(() => b.remove(), 1300) }
+  if (s.clicks && s.precise === s.clicks && st) { ktFloat(st, 'kt-big perf', '✨ PERFEKTNE ETAPP!', 2500); if (typeof sfx === 'function') sfx('coin') }
+  if (st) ktFloat(st, 'cs-done', `✓ ${CS_ST[i].n} tehtud · täpsus ${acc}%`, 2600);
   if (typeof sfx === 'function') sfx('chime');
   // järgmise etapi tööriist ja juhend
   setTimeout(() => { if (KTK.job === J) renderFV(true) }, 420);
@@ -525,6 +525,7 @@ document.head.insertAdjacentHTML('beforeend', `<style>
 .cs-out .sk{top:32%;width:62%;transform:translate(-50%,0);opacity:calc(var(--p3) * 1.6 - .6)}
 .cs-bucket{position:absolute;right:-30%;bottom:-6%;opacity:calc(.35 + var(--p1) * .65);transform:scale(calc(.8 + var(--p1) * .25))}
 .cs-done{position:absolute;top:12px;left:50%;transform:translateX(-50%);padding:6px 14px;border-radius:999px;background:rgba(20,60,40,.92);color:#bff5cf;font-weight:900;font-size:14px;box-shadow:0 0 16px rgba(127,224,160,.4);animation:ktIn .4s cubic-bezier(.2,1.4,.4,1) both;pointer-events:none;white-space:nowrap}
+.cs-done{animation:ktIn .4s cubic-bezier(.2,1.4,.4,1) both,ktFade .5s 2.1s forwards}@keyframes ktFade{to{opacity:0}}
 @media (max-width:600px){.cs-bucket{right:-14%;bottom:-22%}.cs-bucket svg{width:34px;height:34px}.cs-steps li b{font-size:11px}.cs-steps li{padding:6px 2px}}
 </style>`);
 
@@ -601,13 +602,21 @@ csTool = function (kind, tier) {
 /* ---------- Puhastamise kombo ja efektid ----------
    Järjestikused täpsed lõiked = kombo (kuni x10). x5 SUPER, x10 MEGA. Mööda lõige katkestab.
    Server annab kombo eest kuni +27% materjale, x5+ võimaluse lisa kuldsoomusele, perfektne etapp +10% oma materjali. */
+// ujuvad kirjad püsivad ka siis, kui laud vahepeal uuesti joonistatakse (nt uue etapi algul)
+const KT_FL = [];
+function ktFloat(st, cls, txt, ms, t0) {
+  const now = performance.now(); t0 = t0 || now;
+  const b = document.createElement('span'); b.className = cls; b.textContent = txt; b.style.animationDelay = -(now - t0) + 'ms'; st.appendChild(b);
+  if (t0 === now) KT_FL.push({ cls, txt, ms, t0 });
+  setTimeout(() => b.remove(), Math.max(50, ms - (now - t0)));
+}
 function ktComboUi(J, prev) {
   const st = document.getElementById('ktStage'); if (!st) return;
   let el = st.querySelector('.kt-combo');
   const n = Math.min(10, J.combo || 0);
   if (n < 2) {
     if (el) el.remove();
-    if (prev >= 3) { const b = document.createElement('span'); b.className = 'kt-cbx'; b.textContent = `Kombo x${Math.min(10, prev)} katkes`; st.appendChild(b); setTimeout(() => b.remove(), 900) }
+    if (prev >= 3) { ktFloat(st, 'kt-cbx', `Kombo x${Math.min(10, prev)} katkes`, 1900) }
     return;
   }
   if (!el) { el = document.createElement('div'); el.className = 'kt-combo'; st.appendChild(el) }
@@ -615,7 +624,7 @@ function ktComboUi(J, prev) {
   el.innerHTML = `<b>x${n}</b><small>KOMBO</small>`;
   el.classList.remove('pop'); void el.offsetWidth; el.classList.add('pop');
   if ((n === 5 || n === 10) && prev < n) {
-    const b = document.createElement('span'); b.className = 'kt-big ' + (n === 10 ? 'mega' : ''); b.textContent = n === 10 ? '🔥 MEGA KOMBO!' : '⚡ SUPER KOMBO!'; st.appendChild(b); setTimeout(() => b.remove(), 1300);
+    ktFloat(st, 'kt-big ' + (n === 10 ? 'mega' : ''), n === 10 ? '🔥 MEGA KOMBO!' : '⚡ SUPER KOMBO!', 2500);
     st.classList.remove('shake'); void st.offsetWidth; st.classList.add('shake');
     try { navigator.vibrate && navigator.vibrate([20, 30, 20]) } catch (e) { }
     if (typeof sfx === 'function') sfx('coin');
@@ -640,7 +649,12 @@ function ktStageFx(J, st, x, y, precise) {
 {
   // pärast ümberjoonistamist (nt uus etapp) näita kombo uuesti
   const _r = renderFV;
-  renderFV = function () { const r = _r.apply(this, arguments); const J = KTK.job; if (J && (J.combo || 0) >= 2 && document.getElementById('ktStage') && !document.querySelector('#ktStage .kt-combo')) ktComboUi(J, J.combo); return r };
+  renderFV = function () {
+    const r = _r.apply(this, arguments), J = KTK.job, st = document.getElementById('ktStage');
+    if (J && (J.combo || 0) >= 2 && st && !st.querySelector('.kt-combo')) ktComboUi(J, J.combo);
+    if (st) { const now = performance.now(); for (let i = KT_FL.length - 1; i >= 0; i--) { const f = KT_FL[i]; if (now - f.t0 >= f.ms) KT_FL.splice(i, 1); else if (![...st.children].some(c => c.textContent === f.txt)) ktFloat(st, f.cls, f.txt, f.ms, f.t0) } }
+    return r;
+  };
 }
 document.head.insertAdjacentHTML('beforeend', `<style>
 .kt-combo{position:absolute;top:58px;right:12px;display:grid;justify-items:center;line-height:1;pointer-events:none;z-index:3;--cc:#bff6ff}
@@ -651,11 +665,11 @@ document.head.insertAdjacentHTML('beforeend', `<style>
 .kt-combo.pop{animation:ktCbPop .28s cubic-bezier(.2,.9,.3,1.5)}
 @keyframes ktCbPop{0%{transform:scale(1.6) rotate(-6deg)}100%{transform:scale(1)}}
 @keyframes ktGlow{50%{opacity:.55;transform:scale(1.12)}}
-.kt-cbx{position:absolute;top:16px;right:12px;font-weight:800;font-size:13px;color:#c8d4da;text-shadow:0 1px 4px rgba(0,0,0,.7);pointer-events:none;animation:ktCbx .9s ease-out forwards}
-@keyframes ktCbx{to{opacity:0;transform:translateY(-12px)}}
-.kt-big{position:absolute;left:50%;top:42%;transform:translate(-50%,-50%);font:900 26px/1.1 var(--f-body);white-space:nowrap;color:#ffe27a;-webkit-text-stroke:1.5px rgba(60,20,0,.8);text-shadow:0 4px 14px rgba(0,0,0,.6),0 0 24px rgba(255,200,80,.6);pointer-events:none;z-index:4;animation:ktBig 1.3s ease-out forwards}
+.kt-cbx{position:absolute;top:16px;right:12px;font-weight:800;font-size:13px;color:#c8d4da;text-shadow:0 1px 4px rgba(0,0,0,.7);pointer-events:none;animation:ktCbx 1.9s ease-out forwards}
+@keyframes ktCbx{0%,60%{opacity:1;transform:none}100%{opacity:0;transform:translateY(-12px)}}
+.kt-big{position:absolute;left:50%;top:42%;transform:translate(-50%,-50%);font:900 26px/1.1 var(--f-body);white-space:nowrap;color:#ffe27a;-webkit-text-stroke:1.5px rgba(60,20,0,.8);text-shadow:0 4px 14px rgba(0,0,0,.6),0 0 24px rgba(255,200,80,.6);pointer-events:none;z-index:4;animation:ktBig 2.5s ease-out forwards}
 .kt-big.mega{color:#ff8a3a;font-size:30px}.kt-big.perf{color:#9affd8;top:30%;font-size:22px;text-shadow:0 4px 14px rgba(0,0,0,.6),0 0 24px rgba(120,255,210,.6)}
-@keyframes ktBig{0%{opacity:0;transform:translate(-50%,-50%) scale(.4)}15%{opacity:1;transform:translate(-50%,-50%) scale(1.15)}30%{transform:translate(-50%,-50%) scale(1)}80%{opacity:1}100%{opacity:0;transform:translate(-50%,-80%) scale(1)}}
+@keyframes ktBig{0%{opacity:0;transform:translate(-50%,-50%) scale(.4)}8%{opacity:1;transform:translate(-50%,-50%) scale(1.15)}16%{transform:translate(-50%,-50%) scale(1)}85%{opacity:1;transform:translate(-50%,-55%) scale(1)}100%{opacity:0;transform:translate(-50%,-80%) scale(1)}}
 .kt-stage.shake{animation:ktShake .35s}.kt-stage.thud{animation:ktThud .14s}
 @keyframes ktShake{20%{transform:translate(-5px,2px)}40%{transform:translate(5px,-2px)}60%{transform:translate(-3px,1px)}80%{transform:translate(3px,0)}}
 @keyframes ktThud{40%{transform:translateY(3px)}}

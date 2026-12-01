@@ -211,7 +211,7 @@ function drawBackdrop(c, w, h, t, night, d, wTop, wBot) {
 const FX = { drops: [], rings: [], texts: [], conf: [], shake: 0, leap: null, rays: null, w: 600, h: 260, bx: 360, by: 140 };
 function fxDrops(x, y, n, k = 1) { for (let i = 0; i < n; i++) FX.drops.push({ x, y, vx: rnd(-90, 90) * k, vy: rnd(-230, -70) * k, life: rnd(.5, 1), r: rnd(1.2, 3) * (k > .8 ? 1 : .7) }) }
 function fxRing(x, y, max = 40, col = '255,255,255') { FX.rings.push({ x, y, t: 0, max, col }) }
-function fxText(x, y, txt, col, size = 22) { FX.texts.push({ x, y, txt, col, life: 1.3, size }) }
+function fxText(x, y, txt, col, size = 22) { FX.texts.push({ x, y, txt, col, life: 2.1, size }) } // kirjad püsivad kauem, et jõuaks lugeda
 function fxBite() { fxDrops(FX.bx, FX.by, 16); fxRing(FX.bx, FX.by + 6, 46); fxRing(FX.bx, FX.by + 6, 30); FX.shake = .22 }
 function fxHit(perfect) {
   const x = FX.bx + rnd(-30, 30), y = FX.h * .62;
@@ -290,8 +290,8 @@ function drawFx(c, w, h, dt, t) {
   for (const p of FX.conf) { p.life -= dt; p.vy += 300 * dt; p.vx *= .99; p.x += p.vx * dt; p.y += p.vy * dt; p.r += p.vr * dt; c.save(); c.globalAlpha = Math.max(0, Math.min(1, p.life)); c.translate(p.x, p.y); c.rotate(p.r); if (p.coin) { c.scale(Math.cos(p.r * 2), 1); c.fillStyle = '#f2b532'; c.beginPath(); c.arc(0, 0, 4, 0, 6.283); c.fill(); c.fillStyle = '#ffe89a'; c.beginPath(); c.arc(-1, -1, 2, 0, 6.283); c.fill() } else { c.fillStyle = p.col; c.fillRect(-4, -2, 8, 4) } c.restore() }
   FX.conf = FX.conf.filter(p => p.life > 0 && p.y < h + 20);
   for (const tx of FX.texts) {
-    tx.life -= dt; const k = 1 - tx.life / 1.3, s = k < .15 ? .6 + k / .15 * .5 : 1.1 - Math.min(.1, (k - .15));
-    c.save(); c.globalAlpha = Math.max(0, Math.min(1, tx.life * 2)); c.translate(tx.x, tx.y - k * 26); c.scale(s, s);
+    tx.life -= dt; tx.max = tx.max || tx.life + dt; const k = 1 - tx.life / tx.max, s = k < .15 ? .6 + k / .15 * .5 : 1.1 - Math.min(.1, (k - .15));
+    c.save(); c.globalAlpha = Math.max(0, Math.min(1, tx.life * 1.6)); c.translate(tx.x, tx.y - k * 26); c.scale(s, s);
     c.font = `900 ${tx.size}px "Alegreya Sans", system-ui, sans-serif`; c.textAlign = 'center'; c.lineWidth = 5; c.strokeStyle = 'rgba(10,20,30,.85)'; c.strokeText(tx.txt, 0, 0); c.fillStyle = tx.col; c.fillText(tx.txt, 0, 0); c.restore();
   }
   FX.texts = FX.texts.filter(x => x.life > 0);

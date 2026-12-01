@@ -59,7 +59,7 @@ function fightTick(h, dt) {
   if (inG && hold) {
     h.cT += dt; const c2 = Math.min(10, 1 + Math.floor(h.cT / .8));
     if (c2 > h.combo) { h.combo = c2; h.comboAt = performance.now(); h.bestCombo = Math.max(h.bestCombo || 1, c2); if (typeof sfx === 'function') sfx(c2 >= 5 ? 'coin' : 'chime');
-      if (c2 === 5 || c2 === 10) { fxText(FX.w * .5, FX.h * .36, c2 === 10 ? '🔥 MEGA KOMBO!' : '⚡ SUPER KOMBO!', c2 === 10 ? '#ff8a3a' : '#ffe27a', 26); try { navigator.vibrate && navigator.vibrate([20, 30, 20]) } catch (e) { } } }
+      if (c2 === 5 || c2 === 10) { FX.texts.push({ x: FX.w * .5, y: FX.h * .36, txt: c2 === 10 ? '🔥 MEGA KOMBO!' : '⚡ SUPER KOMBO!', col: c2 === 10 ? '#ff8a3a' : '#ffe27a', life: 2.6, size: 26 }); try { navigator.vibrate && navigator.vibrate([20, 30, 20]) } catch (e) { } } }
   } else if (!inG) { if (h.combo >= 3) { h.lostAt = performance.now(); h.lostC = h.combo } h.cT = 0; h.combo = 1 }
   // kahju
   h.tick += dt;
@@ -149,8 +149,8 @@ function fightDraw(c, w, h, t, tip) {
     c.font = '900 11px "Alegreya Sans", system-ui, sans-serif'; c.lineWidth = 3; c.strokeText('KOMBO', 0, 15); c.fillStyle = cc; c.fillText('KOMBO', 0, 15);
     c.restore();
     if (hk.combo >= 5 && Math.random() < .3) FX.drops.push({ x: cx + rnd(-rr, rr), y: cy + rnd(-rr, 0), vx: rnd(-20, 20), vy: rnd(-60, -20), life: .6, r: rnd(1.2, 2.2) });
-  } else if (hk.lostAt && now2 - hk.lostAt < 900) {
-    const a = 1 - (now2 - hk.lostAt) / 900; c.globalAlpha = a; c.font = '800 13px "Alegreya Sans", system-ui, sans-serif'; c.textAlign = 'center';
+  } else if (hk.lostAt && now2 - hk.lostAt < 1900) {
+    const a = Math.min(1, (1900 - (now2 - hk.lostAt)) / 700); c.globalAlpha = a; c.font = '800 13px "Alegreya Sans", system-ui, sans-serif'; c.textAlign = 'center';
     c.lineWidth = 3; c.strokeStyle = 'rgba(0,0,0,.7)'; c.strokeText(`Kombo x${hk.lostC} katkes`, cx, cy + 6 - (1 - a) * 10); c.fillStyle = '#c8d4da'; c.fillText(`Kombo x${hk.lostC} katkes`, cx, cy + 6 - (1 - a) * 10); c.globalAlpha = 1;
   }
   // hoiatused keskel
