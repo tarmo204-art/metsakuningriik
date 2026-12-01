@@ -7108,11 +7108,13 @@ end $$;
 -- töö lõpp: server kontrollib, et klikke on piisavalt ja et need ei tulnud inimvõimetult kiiresti
 drop function if exists public.proc_finish(int, int);
 -- p_stages: iga tööetapi täpsus (soomustamine, rookimine, pea ja uimed, fileerimine) – mõjutab vastava materjali saaki
-create or replace function public.proc_finish(p_clicks int, p_precise int, p_stages numeric[] default null) returns jsonb language plpgsql security definer set search_path = public as $$
+drop function if exists public.proc_finish(int, int, numeric[]);
+-- p_combo: parim täpsete lõigete järjestikune kombo (kuni 10) – annab kuni +27% materjale ja võimaluse lisa kuldsoomusele
+create or replace function public.proc_finish(p_clicks int, p_precise int, p_stages numeric[] default null, p_combo int default 0) returns jsonb language plpgsql security definer set search_path = public as $$
 declare u uuid := fx_uid(); p fisher_proc; lv int; j fisher_proc_job; c fish_catches; s fish_species; r fish_recipes; acc numeric; fr numeric; v numeric;
   sc numeric; qt int; mult numeric; fil int; hea int; luu int; jae int; soo int; ks int; il int; got jsonb := '{}'; qs int[] := '{}'; v_xp int := 0; v_rep int := 0;
   k text; sv saves; have numeric; times int; levels int[]; lv2 int; nrare int := 0; nahv int := 0; best int := 0; outq int;
-  a1 numeric; a2 numeric; a3 numeric; a4 numeric; gall boolean := false;
+  a1 numeric; a2 numeric; a3 numeric; a4 numeric; gall boolean := false; cb int; ck numeric; pf int := 0;
 begin
   perform fx_fisher(u); p := fx_proc(u); lv := fx_proc_lvl(p.xp);
   select * into j from fisher_proc_job where user_id = u for update;
@@ -7124,6 +7126,9 @@ begin
   a1 := least(1, greatest(0, coalesce(p_stages[1], acc))); a2 := least(1, greatest(0, coalesce(p_stages[2], acc)));
   a3 := least(1, greatest(0, coalesce(p_stages[3], acc))); a4 := least(1, greatest(0, coalesce(p_stages[4], acc)));
   if (a1 + a2 + a3 + a4) / 4 > acc + 0.15 then a1 := acc; a2 := acc; a3 := acc; a4 := acc; end if;
+  -- kombo ei saa olla suurem kui täpsete lõigete arv; perfektne etapp = kõik selle etapi lõiked täpsed
+  cb := least(10, greatest(0, coalesce(p_combo, 0)), coalesce(p_precise, 0)); ck := 1 + 0.03 * greatest(0, cb - 1);
+  if p_stages is not null then pf := (a1 >= 0.999)::int + (a2 >= 0.999)::int + (a3 >= 0.999)::int + (a4 >= 0.999)::int; end if;
   delete from fisher_proc_job where user_id = u;
   if j.kind = 'clean' then
     for c in select * from fish_catches where id in (select (jsonb_array_elements_text(j.payload -> 'ids'))::bigint) and user_id = u and status = 'kept' for update loop
@@ -7140,6 +7145,11 @@ begin
       soo := floor(v * 0.10 / 3 * mult * (0.7 + 0.6 * a1) + random())::int;
       -- hooletu rookimine: sapipõis lõhkes ja osa fileest läks raisku
       if a2 < 0.25 and random() < 0.6 then fil := greatest(1, round(fil * 0.85)::int); gall := true; end if;
+      -- kombo ja perfektsed etapid: rohkem materjali
+      soo := floor(soo * ck * case when a1 >= 0.999 then 1.1 else 1 end + random() * 0.5)::int;
+      jae := greatest(1, floor(jae * ck * case when a2 >= 0.999 then 1.1 else 1 end + random() * 0.5)::int);
+      luu := floor(luu * ck * case when a3 >= 0.999 then 1.1 else 1 end + random() * 0.5)::int;
+      fil := greatest(1, floor(fil * ck * case when a4 >= 0.999 then 1.1 else 1 end + random() * 0.5)::int);
       hea := case when qt >= 3 then floor(fil * least(0.9, (array[0, 0, 0.3, 0.5, 0.7])[qt] + case when a4 >= 0.8 then 0.15 else 0 end))::int
         when qt = 2 and a4 >= 0.8 then floor(fil * 0.15)::int else 0 end; fil := fil - hea;
       if random() < p.kit * 0.1 then soo := soo + greatest(1, soo / 2); end if;
@@ -7147,6 +7157,7 @@ begin
       if c.rarity >= 3 then ks := floor(0.25 * (c.rarity - 2) * case when lv >= 15 then 1.5 else 1 end + random())::int; end if;
       if p.kit > 0 and c.rarity >= 3 and random() < p.kit * 0.1 then ks := ks + 1; end if;
       if qt = 5 then ks := ks + 1; end if;
+      if cb >= 5 and random() < 0.12 + 0.03 * (cb - 5) then ks := ks + 1; end if; -- kombo x5+ : võimalus lisa kuldsoomusele
       if c.rarity >= 5 then il := 1 + case when qt >= 4 then 1 else 0 end; end if;
       perform fx_mat_add(u, 'filee', fil); if hea > 0 then perform fx_mat_add(u, 'filee_hea', hea); end if;
       if luu > 0 then perform fx_mat_add(u, 'luu', luu); end if; perform fx_mat_add(u, 'jaatmed', jae); if soo > 0 then perform fx_mat_add(u, 'soomus', soo); end if;
@@ -7191,11 +7202,13 @@ begin
     v_xp := r.xp * times; v_rep := r.rep * times;
     perform fx_proc_stat(u, r.out_id, outq);
   end if;
+  v_xp := round(v_xp * ck)::int;
   update fisher_proc set xp = fisher_proc.xp + v_xp, rep = fisher_proc.rep + v_rep where user_id = u;
   lv2 := fx_proc_lvl(p.xp + v_xp);
   return proc_state() || jsonb_build_object('result', jsonb_build_object('kind', j.kind, 'got', got, 'q', to_jsonb(qs), 'best', best, 'xp', v_xp, 'rep', v_rep, 'acc', round(acc, 2),
     'stages', case when j.kind = 'clean' then jsonb_build_array(round(a1, 2), round(a2, 2), round(a3, 2), round(a4, 2)) end, 'gall', gall,
-    'lvlup', case when lv2 > lv then lv2 end, 'recipe', r.id, 'out_kind', r.out_kind, 'res', case when j.kind = 'craft' then r.res end, 'times', times));
+    'lvlup', case when lv2 > lv then lv2 end, 'recipe', r.id, 'out_kind', r.out_kind, 'res', case when j.kind = 'craft' then r.res end, 'times', times,
+    'combo', cb, 'perfect', pf, 'cbonus', round((ck - 1) * 100)));
 end $$;
 create or replace function public.proc_cancel() returns jsonb language plpgsql security definer set search_path = public as $$
 begin delete from fisher_proc_job where user_id = fx_uid(); return jsonb_build_object('ok', true); end $$;
