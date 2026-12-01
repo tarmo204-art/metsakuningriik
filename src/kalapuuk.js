@@ -96,7 +96,9 @@ document.head.insertAdjacentHTML('beforeend', `<style>
 .result .r-pic canvas{display:block;width:100%;height:200px;border-radius:12px}
 .r-ov{position:absolute;left:0;right:0;top:0;padding:12px 14px 30px;display:grid;justify-items:center;gap:5px;text-align:center;background:linear-gradient(rgba(4,12,18,.72),rgba(4,12,18,0));pointer-events:none}
 .r-ov .rpill{justify-self:center;background:rgba(0,0,0,.5);box-shadow:0 0 14px -2px var(--rc)}
-.r-ov h3{margin:0;font-size:24px;line-height:1.1;color:#fff4d8;text-shadow:0 2px 10px rgba(0,0,0,.7),0 0 18px color-mix(in srgb,var(--rc) 50%,transparent)}
+.r-nm{position:absolute;left:0;right:0;bottom:0;padding:26px 14px 10px;text-align:center;background:linear-gradient(rgba(4,12,18,0),rgba(4,12,18,.72));pointer-events:none}
+.r-ov{padding-bottom:18px}
+.r-nm h3{margin:0;font-size:24px;line-height:1.1;color:#fff4d8;text-shadow:0 2px 10px rgba(0,0,0,.7),0 0 18px color-mix(in srgb,var(--rc) 50%,transparent)}
 .rpill{justify-self:start;display:inline-block;padding:2px 9px;border-radius:99px;font-size:11.5px;font-weight:800;background:rgba(0,0,0,.35)}
 .inv{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px}
 .fcell{position:relative;display:grid;gap:3px;padding:8px;border-radius:12px;background:rgba(0,0,0,.25);border:1px solid rgba(134,205,224,.12);min-width:0;cursor:pointer}
@@ -161,7 +163,7 @@ document.head.insertAdjacentHTML('beforeend', `<style>
 .ctable td.n{text-align:right;font-variant-numeric:tabular-nums}
 .ctable tr.me td{background:rgba(242,181,82,.12)}
 .comps{display:grid;grid-template-columns:repeat(auto-fit,minmax(290px,1fr));gap:12px}
-@media (max-width:560px){.result{grid-template-columns:110px minmax(0,1fr)}.result canvas{width:110px;height:76px}.result.rhero{grid-template-columns:minmax(0,1fr)}.result .r-pic canvas{width:100%;height:170px}.r-ov h3{font-size:21px}.fv-xp{width:120px}.ctrl{grid-template-columns:1fr}}
+@media (max-width:560px){.result{grid-template-columns:110px minmax(0,1fr)}.result canvas{width:110px;height:76px}.result.rhero{grid-template-columns:minmax(0,1fr)}.result .r-pic canvas{width:100%;height:170px}.r-nm h3{font-size:21px}.fv-xp{width:120px}.ctrl{grid-template-columns:1fr}}
 .mk-bar{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
 .mk-bar select{background:rgba(0,0,0,.35);color:inherit;border:1px solid rgba(134,205,224,.25);border-radius:9px;padding:6px 9px;font:inherit;font-size:13.5px}
 .mkg{display:grid;grid-template-columns:repeat(auto-fill,minmax(168px,1fr));gap:9px}
@@ -815,7 +817,7 @@ function paintFishCanvases(root) {
     if (!cv2.dataset.nobg) { const g = c.createLinearGradient(0, 0, 0, h); g.addColorStop(0, '#24566a'); g.addColorStop(1, '#122e3a'); c.fillStyle = g; c.fillRect(0, 0, w, h) }
     if (!cv2.dataset.nobg) { const rg = c.createRadialGradient(w / 2, h / 2, 2, w / 2, h / 2, w * .6); rg.addColorStop(0, col + '40'); rg.addColorStop(1, col + '00'); c.fillStyle = rg; c.fillRect(0, 0, w, h); }
     const sp = FD.sp[cv2.dataset.fl], junk = cv2.dataset.junk;
-    const oy = +cv2.dataset.oy || 0, L = Math.min(w * (oy ? .62 : .8), h * (.82 - oy * 1.6) / fishFit(sp && sp.look)); // oy: kala allapoole (pildi peal on tekst)
+    const oy = +cv2.dataset.oy || 0, mid = cv2.dataset.mid, L = mid ? Math.min(w * .62, h * .54 / fishFit(sp && sp.look)) : Math.min(w * (oy ? .62 : .8), h * (.82 - oy * 1.6) / fishFit(sp && sp.look)); // mid: kala keskel, ruumi teksti jaoks üleval ja all // oy: kala allapoole (pildi peal on tekst)
     if (cv2.dataset.unk === '1') { c.filter = 'brightness(0)'; c.globalAlpha = .85 }
     drawLook(c, w / 2, h * (.5 + oy), L, sp && sp.look, 0, 1, junk);
     c.filter = 'none'; c.globalAlpha = 1;
@@ -1029,7 +1031,7 @@ function resultCard() {
   if (r.kind !== 'fish') { const ch = CHEST2[r.tier] || CHEST2.puu, col = r.kind === 'chest' ? ch[1] : '#ffd065';
     return `<div class="result" style="--rc:${col}"><canvas data-fl="" data-junk="${r.kind === 'chest' ? 'chest_' + (r.tier || 'puu') : r.junk}" data-r="1"></canvas><div style="display:grid;gap:4px"><span class="rpill" style="color:${col}">${r.kind === 'chest' ? 'Aare' : 'Leid'}</span><h3>${r.kind === 'chest' ? ch[0] : JUNK2[r.junk][0]}</h3><p class="lead">+${r.xp} kogemust${r.x2 ? '<span class="kx2" title="Õhtukuma">×2</span>' : ''}${r.gold ? ` · +${r.gold} kulda` : ''}${r.map ? ' · aardekaart kuningriiki' : ''}</p>${itemsRow(r.items)}</div></div>` }
   const [rn, rc] = RAR2[r.rarity], inInv = (FS.inventory || []).some(x => x.id === r.catch_id), sp = FD.sp[r.species];
-  return `<div class="result rhero" style="--rc:${rc}"><div class="r-pic"><canvas data-fl="${r.species}" data-r="${r.rarity}" data-oy=".1"></canvas><div class="r-ov"><span class="rpill" style="color:${rc}">${rn}</span><h3>${esc(r.name)}</h3></div></div><div style="display:grid;gap:4px">
+  return `<div class="result rhero" style="--rc:${rc}"><div class="r-pic"><canvas data-fl="${r.species}" data-r="${r.rarity}" data-mid="1"></canvas><div class="r-ov"><span class="rpill" style="color:${rc}">${rn}</span></div><div class="r-nm"><h3>${esc(r.name)}</h3></div></div><div style="display:grid;gap:4px">
     <p class="lead">${fSize(FD.sp[r.species], +r.weight)} · +${r.xp} kogemust${r.x2 ? '<span class="kx2" title="Õhtukuma">×2</span>' : ''}${r.giant ? ' · <b style="color:var(--amber-2)">rekordsuurus!</b>' : ''}${r.new_species ? ' · <b style="color:var(--ok)">uus liik!</b>' : r.record ? ' · <b style="color:var(--ok)">isiklik rekord!</b>' : ''}</p>
     <p class="lead" style="font-size:12.5px">${esc(sp ? sp.descr : '')}</p>${r.items && r.items.length ? '<small class="lead">Kala kõhust leitud:</small>' + itemsRow(r.items) : ''}</div>
     ${inInv ? `<div class="acts"><button class="btn sm" type="button" data-fa="use" data-arg="sell:${r.catch_id}">Müü (~${estPrice(r.catch_id)} kulda)</button><button class="btn sm ghost" type="button" data-fa="use" data-arg="cook:${r.catch_id}">Toiduks</button><button class="btn sm ghost" type="button" data-fa="use" data-arg="release:${r.catch_id}">Lase vabaks</button><button class="btn sm ghost" type="button" data-fa="use" data-arg="trophy:${r.catch_id}">Trofeeriiulile</button>${FS.house ? `<button class="btn sm ghost" type="button" data-fa="aqput" data-arg="${r.catch_id}">Akvaariumi</button>` : ''}${r.rarity >= 4 ? `<button class="btn sm ghost" type="button" data-fa="exch" data-arg="${r.catch_id}">${r.species === 'kuldkala' ? 'Soovi midagi' : 'Vaheta preemia vastu'}</button>` : ''}<span class="lead" style="font-size:12px;align-self:center">või jäta saagi hulka</span></div>` : '<div class="acts"><span class="lead">Kala on kasutatud.</span></div>'}</div>`;
