@@ -2048,6 +2048,7 @@ alter table public.fisher_drone enable row level security;
 -- ---------------------------------------------------------------------
 create table if not exists public.app_admins (user_id uuid primary key references auth.users(id) on delete cascade, at timestamptz not null default now());
 create table if not exists public.wev_override (slot bigint primary key, kind text not null, off int not null default 0, spot text, by uuid, at timestamptz not null default now());
+alter table public.wev_override add column if not exists dur int; -- omaniku valitud kestus sekundites (null = tavaline)
 create table if not exists public.game_notice (id bigserial primary key, title text not null, body text not null default '', kind text not null default 'info',
   starts_at timestamptz not null default now(), ends_at timestamptz, created_at timestamptz not null default now());
 create table if not exists public.game_gift (id bigserial primary key, title text not null, msg text not null default '', gold int not null default 0,
@@ -5659,14 +5660,17 @@ end $$;
 -- ---------------------------------------------------------------------
 create or replace function public.fx_wev_slot(n bigint) returns jsonb language plpgsql stable as $$
 declare h int := abs(hashtext('wev' || n::text)) % 100; o int := 240 + abs(hashtext('wevo' || n::text)) % 1200;
-  t0 timestamptz := to_timestamp(n * 1800); k text; sp text; ov public.wev_override;
+  t0 timestamptz := to_timestamp(n * 1800); k text; sp text; ov public.wev_override; d int; w int;
 begin
   -- omaniku muudatus sellele 30-min plokile (kind = 'none' → sündmust pole)
   select * into ov from public.wev_override where slot = n;
   if ov.slot is not null then
     if ov.kind = 'none' then return null; end if;
-    k := ov.kind; o := ov.off; sp := coalesce(ov.spot, 'metsajarv');
+    k := ov.kind; o := ov.off; sp := coalesce(ov.spot, 'metsajarv'); d := ov.dur;
   else
+    -- kui omaniku pikk sündmus käib veel selle ploki ajal, automaatset sündmust ei tule
+    if exists (select 1 from public.wev_override v where v.slot between n - 5 and n - 1 and v.kind <> 'none' and v.dur is not null
+      and to_timestamp(v.slot * 1800) + make_interval(secs => v.off + v.dur + 120) > t0) then return null; end if;
     k := case when h < 20 then 'torm' when h < 38 then 'udu' when h < 68 then 'parv' when h < 72 then 'valitseja' when h < 76 then 'onn' else null end;
     if k is null then return null; end if;
     if k = 'onn' then o := 120 + o % 900; end if;
@@ -5674,27 +5678,19 @@ begin
     if (k = 'torm' and public.fx_weather_at(t0) = 'torm') or (k = 'udu' and public.fx_weather_at(t0) = 'udu') then k := 'parv'; end if;
     sp := (array['metsajarv','jogi','kuninglik','meri','saarestik','metsajarv'])[1 + abs(hashtext('wevs' || n::text)) % 6];
   end if;
-  -- Õnnetund (umbes 2 korda ööpäevas): 2 min ette teada, siis 10 min kõigil 3× õnn ja 2× suuremad kalad (iga mängija oma varustuse järgi)
-  if k = 'onn' then
-    return jsonb_build_object('id', 'onn-' || n, 'kind', 'onn', 'warn', t0 + make_interval(secs => o), 'start', t0 + make_interval(secs => o + 120), 'end', t0 + make_interval(secs => o + 720));
-  end if;
-  -- Sügavuste Valitseja ärkab (harva, umbes 2 korda ööpäevas): 2 min vesi tumeneb, siis 4 min võib ta näkata igas püügikohas
-  if k = 'valitseja' then
-    return jsonb_build_object('id', 'valitseja-' || n, 'kind', 'valitseja', 'warn', t0 + make_interval(secs => o), 'start', t0 + make_interval(secs => o + 120), 'end', t0 + make_interval(secs => o + 360));
-  end if;
-  if k = 'torm' then
-    return jsonb_build_object('id', 'torm-' || n, 'kind', 'torm', 'warn', t0 + make_interval(secs => o), 'start', t0 + make_interval(secs => o + 120), 'end', t0 + make_interval(secs => o + 300));
-  elsif k = 'udu' then
-    return jsonb_build_object('id', 'udu-' || n, 'kind', 'udu', 'warn', t0 + make_interval(secs => o), 'start', t0 + make_interval(secs => o), 'end', t0 + make_interval(secs => o + 120));
-  end if;
-  return jsonb_build_object('id', 'parv-' || n, 'kind', 'parv', 'spot', sp, 'warn', t0 + make_interval(secs => o), 'start', t0 + make_interval(secs => o), 'end', t0 + make_interval(secs => o + 90));
+  -- hoiatus enne algust (torm, Valitseja, Õnnetund 2 min) ja tavaline kestus:
+  -- Õnnetund 10 min, Valitseja 4 min, torm 3 min, udu 2 min, kalaparv 1,5 min
+  w := case when k in ('torm', 'valitseja', 'onn') then 120 else 0 end;
+  d := coalesce(d, case k when 'onn' then 600 when 'valitseja' then 240 when 'torm' then 180 when 'udu' then 120 else 90 end);
+  return jsonb_build_object('id', k || '-' || n, 'kind', k, 'warn', t0 + make_interval(secs => o), 'start', t0 + make_interval(secs => o + w), 'end', t0 + make_interval(secs => o + w + d))
+    || case when k = 'parv' then jsonb_build_object('spot', sp) else '{}'::jsonb end;
 end $$;
 -- sündmus, mis antud hetkel käib (hoiatus või tegelik osa), või null
 create or replace function public.fx_wev(ts timestamptz default now()) returns jsonb language plpgsql stable as $$
 declare n bigint := floor(extract(epoch from ts) / 1800)::bigint; e jsonb; i int;
 begin
   -- vaatab ka eelmist plokki: pikem sündmus (nt Õnnetund) võib ulatuda üle 30-min piiri
-  for i in 0..1 loop
+  for i in 0..5 loop -- omaniku sündmus võib kesta kuni 2 tundi
     e := public.fx_wev_slot(n - i);
     if e is not null and ts >= (e ->> 'warn')::timestamptz and ts < (e ->> 'end')::timestamptz then
       return e || jsonb_build_object('phase', case when ts < (e ->> 'start')::timestamptz then 'warn' else 'on' end);
@@ -5706,7 +5702,7 @@ end $$;
 create or replace function public.fx_wev_list(p_from timestamptz, p_to timestamptz) returns jsonb language plpgsql stable as $$
 declare n bigint; e jsonb; res jsonb := '[]';
 begin
-  for n in floor(extract(epoch from p_from) / 1800)::bigint .. floor(extract(epoch from p_to) / 1800)::bigint loop
+  for n in floor(extract(epoch from p_from) / 1800)::bigint - 5 .. floor(extract(epoch from p_to) / 1800)::bigint loop
     e := public.fx_wev_slot(n);
     if e is not null and (e ->> 'end')::timestamptz > p_from and (e ->> 'warn')::timestamptz < p_to then res := res || jsonb_build_array(e); end if;
   end loop;
@@ -8302,7 +8298,8 @@ begin
     'players', (select count(*) from fishers), 'active', (select count(distinct user_id) from fish_catches where caught_at > now() - interval '7 days'));
 end $$;
 -- sündmus: p_kind 'none' = eemalda, 'auto' = tagasi automaatseks, muidu torm / udu / parv / valitseja / onn alates p_start
-create or replace function public.admin_event_set(p_slot bigint, p_kind text, p_start timestamptz default null, p_spot text default null) returns jsonb language plpgsql security definer set search_path = public as $$
+drop function if exists public.admin_event_set(bigint, text, timestamptz, text);
+create or replace function public.admin_event_set(p_slot bigint, p_kind text, p_start timestamptz default null, p_spot text default null, p_min numeric default null) returns jsonb language plpgsql security definer set search_path = public as $$
 declare u uuid := fx_admin(); n bigint := p_slot; wl int; off int;
 begin
   if p_kind = 'auto' then delete from wev_override where slot = n; return admin_state(); end if;
@@ -8312,8 +8309,9 @@ begin
   if p_start < now() then raise exception 'Algusaeg peab olema tulevikus'; end if;
   wl := case when p_kind in ('torm', 'valitseja', 'onn') then 120 else 0 end; -- hoiatus enne algust
   n := floor((extract(epoch from p_start) - wl) / 1800)::bigint; off := round(extract(epoch from p_start) - wl - n * 1800)::int;
-  insert into wev_override(slot, kind, off, spot, by) values (n, p_kind, off, p_spot, u)
-    on conflict (slot) do update set kind = excluded.kind, off = excluded.off, spot = excluded.spot, by = u, at = now();
+  if p_min is not null and (p_min < 1 or p_min > 120) then raise exception 'Kestus peab olema 1 kuni 120 minutit'; end if;
+  insert into wev_override(slot, kind, off, spot, dur, by) values (n, p_kind, off, p_spot, round(p_min * 60)::int, u)
+    on conflict (slot) do update set kind = excluded.kind, off = excluded.off, spot = excluded.spot, dur = excluded.dur, by = u, at = now();
   return admin_state();
 end $$;
 create or replace function public.admin_notice_add(p_title text, p_body text, p_kind text default 'info', p_hours int default 24) returns jsonb language plpgsql security definer set search_path = public as $$

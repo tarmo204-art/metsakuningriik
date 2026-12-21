@@ -17881,12 +17881,13 @@ function adTab() {
   h += `<div class="fv-card"><h2>📅 Sündmuste ajakava</h2><p class="lead" style="margin:0">Järgmise 48 tunni sündmused. Saad sündmuse eemaldada, muuta või lisada uue. Kuldse raamiga on sinu muudetud.</p>
     <div class="ad-form"><label>Sündmus<select id="adEvK">${['onn', 'valitseja', 'torm', 'udu', 'parv'].map(k => `<option value="${k}">${GN_EV[k][0]} ${GN_EV[k][1]}</option>`).join('')}</select></label>
       <label>Algus<input type="datetime-local" id="adEvT" value="${adLocalIso(Date.now() + 15 * 6e4)}"></label>
+      <label>Kestus<select id="adEvD"><option value="">Tavaline</option>${[2, 5, 10, 15, 20, 30, 45, 60, 90, 120].map(m => `<option value="${m}">${m < 60 ? m + ' min' : String(m / 60).replace('.', ',') + ' h'}</option>`).join('')}</select></label>
       <label>Koht (kalaparvele)<select id="adEvS">${spots.map(s => `<option value="${s.id}">${esc(s.name)}</option>`).join('')}</select></label>
       <button class="btn" type="button" data-ad="evadd" ${GN.busy ? 'disabled' : ''}>➕ Lisa sündmus</button></div>
-    <small class="lead">Õnnetund kestab 10 min, Valitseja 4 min, torm 3 min (enne igaüht 2 min hoiatust), udu 2 min, kalaparv 1,5 min. Ühes pooltunnis saab olla üks sündmus.</small>
+    <small class="lead">Tavaline kestus: Õnnetund 10 min, Valitseja 4 min, torm 3 min, udu 2 min, kalaparv 1,5 min. Kestuse saad ise valida (kuni 2 h). Õnnetunnile, Valitsejale ja tormile eelneb 2 min hoiatus. Pika sündmuse ajal automaatseid sündmusi ei tule.</small>
     <div class="ad-ev">${(A.events || []).map(e => { const K = GN_EV[e.kind] || ['•', e.kind], sp = e.spot && FD.spot[e.spot];
       return `<div class="ad-evr ${e.custom ? 'cu' : ''} ${e.kind === 'none' ? 'no' : ''}"><div class="t">${adDay(e.start)}<b>${adT(e.start)}${e.kind !== 'none' ? '–' + adT(e.end) : ''}</b></div>
-        <div class="k">${K[0]} ${K[1]}${sp ? ` · ${esc(sp.name)}` : ''}<small>${e.custom ? 'Sinu muudetud' : 'Automaatne'}${e.kind !== 'none' && e.warn !== e.start ? ` · hoiatus ${adT(e.warn)}` : ''}</small></div>
+        <div class="k">${K[0]} ${K[1]}${sp ? ` · ${esc(sp.name)}` : ''}${e.kind !== 'none' ? ` <small style="display:inline">· ${String(Math.round((Date.parse(e.end) - Date.parse(e.start)) / 6e4 * 10) / 10).replace('.', ',')} min</small>` : ''}<small>${e.custom ? 'Sinu muudetud' : 'Automaatne'}${e.kind !== 'none' && e.warn !== e.start ? ` · hoiatus ${adT(e.warn)}` : ''}</small></div>
         <div class="act">${e.kind !== 'none' ? `<button class="btn sm ghost" type="button" data-ad="evdel" data-arg="${e.slot}">🚫 Eemalda</button>` : ''}${e.custom ? `<button class="btn sm ghost" type="button" data-ad="evauto" data-arg="${e.slot}">↺ Automaatseks</button>` : ''}</div></div>` }).join('') || '<p class="lead">Järgmise 48 tunni jooksul sündmusi pole.</p>'}</div></div>`;
   // teated
   h += `<div class="fv-card"><h2>📣 Teated kõigile</h2><p class="lead" style="margin:0">Teade ilmub kõigile mängijatele ekraani ülaossa. Mängija saab selle sulgeda.</p>
@@ -17916,7 +17917,7 @@ function adTab() {
 async function adAct(a, arg) {
   if (GN.busy) return; const v = id => (document.getElementById(id) || {}).value;
   let fn, args;
-  if (a === 'evadd') { const t = v('adEvT'); if (!t) return toast('Vali algusaeg', 'bad'); fn = 'admin_event_set'; args = { p_slot: null, p_kind: v('adEvK'), p_start: new Date(t).toISOString(), p_spot: v('adEvK') === 'parv' ? v('adEvS') : null } }
+  if (a === 'evadd') { const t = v('adEvT'); if (!t) return toast('Vali algusaeg', 'bad'); fn = 'admin_event_set'; args = { p_slot: null, p_kind: v('adEvK'), p_start: new Date(t).toISOString(), p_spot: v('adEvK') === 'parv' ? v('adEvS') : null, p_min: v('adEvD') ? +v('adEvD') : null } }
   else if (a === 'evdel') { fn = 'admin_event_set'; args = { p_slot: +arg, p_kind: 'none' } }
   else if (a === 'evauto') { fn = 'admin_event_set'; args = { p_slot: +arg, p_kind: 'auto' } }
   else if (a === 'nadd') { fn = 'admin_notice_add'; args = { p_title: v('adNT'), p_body: v('adNB'), p_kind: v('adNK'), p_hours: +v('adNH') } }
