@@ -56,6 +56,13 @@ document.head.insertAdjacentHTML('beforeend', `<style>
 .ph-act::before{content:"";position:absolute;left:-18px;top:50%;width:8px;height:8px;margin-top:-4px;border-radius:50%;background:#7fe0a0;box-shadow:0 0 0 3px rgba(14,28,22,.9)}
 .ph-act .ic{font-size:18px;text-align:center}.ph-act small{font-size:12px;color:var(--muted)}
 @media (max-width:600px){.ph-filt{grid-template-columns:1fr 1fr}.ph-filt label:last-child{grid-column:1/-1}}
+.ph-fs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.ph-f{display:grid;grid-template-columns:40px minmax(0,1fr) auto;gap:10px;align-items:center;padding:10px 12px;border-radius:14px;background:rgba(0,0,0,.2);border:1px solid rgba(255,255,255,.05);opacity:.6}
+.ph-f.got{opacity:1;border-color:rgba(255,214,90,.35);background:linear-gradient(135deg,rgba(255,210,80,.1),rgba(0,0,0,.2))}
+.ph-f .ic{font-size:24px;text-align:center;filter:grayscale(1)}.ph-f.got .ic{filter:none}
+.ph-f small{display:block;font-size:12px;color:var(--muted)}.ph-f b{display:block;font-size:14.5px;color:#f2efe4}.ph-f em{display:block;font-style:normal;font-size:12px;color:#c8d4da}
+.ph-f canvas{width:64px;height:34px}
+@media (max-width:600px){.ph-fs{grid-template-columns:1fr}}
 .ph-tools{display:flex;gap:6px;flex-wrap:wrap}
 .ph-tools button{border:1px solid rgba(127,224,160,.25);background:rgba(0,0,0,.2);color:#dfe8ec;border-radius:999px;padding:6px 12px;font:inherit;font-size:13px;cursor:pointer}
 .ph-tools button.on{background:rgba(127,224,160,.22);border-color:#7fe0a0;color:#fff}
@@ -82,13 +89,34 @@ function phTab() {
   }
   let h = phHead(s);
   if (s === 'ulevaade') h += phKs([0, 6, 5], true);
-  else if (s === 'rekordid') h += phKs([2, 3]);
+  else if (s === 'rekordid') h += phKs([2]) + phFirsts() + phKs([3]);
   else if (s === 'tegevused') h += phKs([1]) + phAct();
   else if (s === 'saavutused') h += phKs([4]) + phAchAll();
   else if (s === 'kalender') h += phCal();
   else if (s === 'kollektsioon') h += phColl();
   else if (s === 'saak') h += phSaak();
   return h;
+}
+/* ---------- Erilised sündmused: esimesed korrad ja juubelikalad ---------- */
+function phFirsts() {
+  if (!KS.d || !KS.d.records) return '';
+  const F = KS.d.records.firsts || {}, dd = v => v ? new Date(String(v).length <= 10 ? v + 'T12:00:00' : v).toLocaleDateString('et-EE', { day: 'numeric', month: 'long', year: 'numeric' }) : '';
+  const fish = o => o ? { v: `${esc(ksSp(o.species))} · ${fKg(+o.weight)}`, sub: [o.spot && FD.spot[o.spot] ? FD.spot[o.spot].name : '', dd(o.at)].filter(Boolean).join(' · '), sp: o.species, r: o.rarity } : null;
+  const L = [
+    ['🎣', 'Esimene püütud kala', fish(F.fish)],
+    ['🌟', 'Esimene legendaarne kala', fish(F.legend)],
+    ['🐉', 'Esimene müütiline kala', fish(F.myth)],
+    ['🧬', 'Esimene mutatsioon', F.mut ? { v: `${esc(F.mut.name || 'Hübriidkala')} · ${fKg(+F.mut.weight)}`, sub: `geneetikalaborist · ${dd(F.mut.at)}` } : null],
+    ['🐋', 'Esimene rekordkala', F.giant ? Object.assign(fish(F.giant), { sub: `hiiglaslik isend · ${dd(F.giant.at)}` }) : null],
+    ['⚔️', 'Esimene bossi alistamine', F.boss ? { v: 'Järvekoletis alistatud', sub: `${dd(F.boss.day)} · sinu kahju ${fmt(+F.boss.dmg)}` } : null],
+    ['🏆', 'Esimene kalavõistluse võit', F.win ? { v: '1. koht', sub: dd(F.win.at) } : null],
+    ['🥉', '1000. püütud kala', fish(F.n1000)],
+    ['🥈', '5000. püütud kala', fish(F.n5000)],
+    ['🥇', '10 000. püütud kala', fish(F.n10000)]
+  ];
+  const got = L.filter(x => x[2]).length;
+  return `<div class="fv-card"><div class="ks-sh" style="display:flex;align-items:center;gap:8px;justify-content:space-between"><h2 style="margin:0">✨ Erilised sündmused</h2><small class="lead">${got} / ${L.length}</small></div>
+    <div class="ph-fs">${L.map(([ic, t, o]) => `<div class="ph-f ${o ? 'got' : ''}"><span class="ic">${ic}</span><div><small>${t}</small><b>${o ? o.v : 'Ootab sind veel ees'}</b>${o && o.sub ? `<em>${esc(o.sub)}</em>` : ''}</div>${o && o.sp ? `<canvas data-fl="${o.sp}" data-r="${o.r}"></canvas>` : ''}</div>`).join('')}</div></div>`;
 }
 /* ---------- Kalender ---------- */
 // kuu püügipäevad (server fish_diary(p_month)); hoitakse meeles kuude kaupa

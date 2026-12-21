@@ -6793,6 +6793,20 @@ begin
   if x.n is not null then rec := rec || jsonb_build_object('day', jsonb_build_object('n', x.n, 'day', x.d)); end if;
   select (caught_at at time zone 'Europe/Tallinn')::date d, count(distinct species) n into x from fish_catches where user_id = u and not bought group by 1 order by 2 desc, 1 desc limit 1;
   if x.n is not null then rec := rec || jsonb_build_object('dayspec', jsonb_build_object('n', x.n, 'day', x.d)); end if;
+  -- erilised sündmused (esimesed korrad ja juubelikalad)
+  rec := rec || jsonb_build_object('firsts', jsonb_build_object(
+    'fish', (select jsonb_build_object('species', c.species, 'weight', c.weight, 'rarity', c.rarity, 'at', c.caught_at, 'spot', c.spot) from fish_catches c where c.user_id = u and not c.bought order by c.caught_at, c.id limit 1),
+    'legend', (select jsonb_build_object('species', c.species, 'weight', c.weight, 'rarity', c.rarity, 'at', c.caught_at, 'spot', c.spot) from fish_catches c where c.user_id = u and not c.bought and c.rarity = 5 order by c.caught_at, c.id limit 1),
+    'myth', (select jsonb_build_object('species', c.species, 'weight', c.weight, 'rarity', c.rarity, 'at', c.caught_at, 'spot', c.spot) from fish_catches c where c.user_id = u and not c.bought and c.rarity = 6 order by c.caught_at, c.id limit 1),
+    'giant', (select jsonb_build_object('species', c.species, 'weight', c.weight, 'rarity', c.rarity, 'at', c.caught_at, 'spot', c.spot) from fish_catches c where c.user_id = u and not c.bought and c.giant order by c.caught_at, c.id limit 1),
+    'mut', (select jsonb_build_object('name', ls.name, 'weight', l.weight, 'at', l.created_at) from lab_fish l left join lab_species ls on ls.id = l.species
+              where l.user_id = u and coalesce((l.genes ->> 'mutated')::boolean, false) order by l.created_at, l.id limit 1),
+    'boss', (select jsonb_build_object('day', k.day, 'dmg', k.dmg, 'at', b.killed_at) from kalatund_score k join kalatund_boss b on b.day = k.day
+              where k.user_id = u and k.dmg > 0 and b.killed_at is not null order by k.day limit 1),
+    'win', (select jsonb_build_object('comp', z.comp, 'at', z.at) from fish_prizes z where z.user_id = u and z.place = 1 order by z.at limit 1),
+    'n1000', (select jsonb_build_object('species', c.species, 'weight', c.weight, 'rarity', c.rarity, 'at', c.caught_at) from fish_catches c where c.user_id = u and not c.bought order by c.caught_at, c.id offset 999 limit 1),
+    'n5000', (select jsonb_build_object('species', c.species, 'weight', c.weight, 'rarity', c.rarity, 'at', c.caught_at) from fish_catches c where c.user_id = u and not c.bought order by c.caught_at, c.id offset 4999 limit 1),
+    'n10000', (select jsonb_build_object('species', c.species, 'weight', c.weight, 'rarity', c.rarity, 'at', c.caught_at) from fish_catches c where c.user_id = u and not c.bought order by c.caught_at, c.id offset 9999 limit 1)));
   -- bossid (Kalatunni järvekoletis)
   select jsonb_build_object(
     'killed', count(*) filter (where b.killed_at is not null and k.dmg > 0), 'dmg', coalesce(sum(k.dmg), 0), 'best', coalesce(max(k.dmg), 0), 'joined', count(*),
