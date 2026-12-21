@@ -2042,6 +2042,17 @@ alter table public.fisher_skills enable row level security;
 alter table public.fisher_drone enable row level security;
 
 -- ---------------------------------------------------------------------
+-- ---------------------------------------------------------------------
+-- 3z-log. Kaluri tegevuste logi (päeviku „Tegevused“ ajajoon)
+-- ---------------------------------------------------------------------
+create table if not exists public.fisher_log (id bigserial primary key, user_id uuid not null references auth.users(id) on delete cascade,
+  at timestamptz not null default now(), kind text not null, data jsonb not null default '{}');
+create index if not exists fisher_log_u on public.fisher_log(user_id, at desc);
+alter table public.fisher_log enable row level security;
+revoke all on public.fisher_log from anon, authenticated;
+create index if not exists fish_catches_ucid on public.fish_catches(user_id, id desc);
+
+-- ---------------------------------------------------------------------
 -- 4. Abifunktsioonid (ei ole mängijale otse kättesaadavad)
 -- ---------------------------------------------------------------------
 create or replace function public.fx_uid() returns uuid language plpgsql stable as $$
@@ -3027,6 +3038,8 @@ begin
   return res;
 end $$;
 
+create or replace function public.fx_log(u uuid, k text, d jsonb) returns void language sql as
+$$ insert into public.fisher_log(user_id, kind, data) values (u, k, d) $$;
 create or replace function public.fx_news(u uuid, k text, d jsonb) returns void language sql as
 $$ insert into public.fish_news(user_id, kind, data) values (u, k, d) $$;
 
@@ -5834,6 +5847,7 @@ begin
   if exists (select 1 from fisher_ships where user_id = u and type = p_type) then raise exception 'See laev on sul juba olemas'; end if;
   perform fx_fl_pay(u, jsonb_build_object('gold', t.price));
   insert into fisher_ships(user_id, type) values (u, p_type);
+  perform fx_log(u, 'laev', jsonb_build_object('name', t.name));
   return fleet_state() || jsonb_build_object('built', t.name);
 end $$;
 
@@ -6406,6 +6420,7 @@ begin
   end if;
   a := fx_fl_grant(u, v, a);
   update fisher_voyages set status = 'done', result = a, taken_at = now() where id = v.id;
+  perform fx_log(u, 'retk', jsonb_build_object('region', v.region, 'kind', v.kind, 'gold', a -> 'gold', 'fish', a -> 'fish'));
   return fleet_state() || jsonb_build_object('voyage', jsonb_build_object('id', v.id, 'region', v.region, 'kind', v.kind, 'result', a, 'done', true));
 end $$;
 
@@ -6684,6 +6699,7 @@ begin
   update saves set data = jsonb_set(jsonb_set(data, '{res,wood}', to_jsonb(w - r.wood)), '{res,stone}', to_jsonb(st - r.stone)) where user_id = u;
   update fishers set gold = gold - r.gold where user_id = u;
   insert into fisher_cabin(user_id, room, done_at) values (u, r.id, now() + make_interval(secs => round(r.hours * 3600)::int));
+  perform fx_log(u, 'maja', jsonb_build_object('room', r.name));
   return cabin_state() || jsonb_build_object('spent', jsonb_build_object('gold', r.gold, 'wood', r.wood, 'stone', r.stone), 'built', r.id);
 end $$;
 -- kiirusta kullaga (40 kulda minuti kohta, vähemalt 100)
@@ -6705,8 +6721,10 @@ end $$;
 create or replace function public.fx_season_k(se text[]) returns numeric language sql stable as $$
   select case when se is null then 1 when public.fx_season() = any(se) then 3 else 0.4 end $$;
 -- püügipäevik: iga päeva kokkuvõte (viimased 30 püügipäeva)
-create or replace function public.fish_diary() returns jsonb language plpgsql stable security definer set search_path = public as $$
-declare u uuid := fx_uid();
+drop function if exists public.fish_diary();
+-- p_month: ükskõik milline päev selles kuus → selle kuu püügipäevad (kalender); ilma → viimased 30 püügipäeva
+create or replace function public.fish_diary(p_month date default null) returns jsonb language plpgsql stable security definer set search_path = public as $$
+declare u uuid := fx_uid(); m0 date := date_trunc('month', p_month)::date;
 begin
   return (select coalesce(jsonb_agg(j order by day desc), '[]') from (
     select x.day, jsonb_build_object('day', x.day, 'n', x.n, 'kg', round(x.kg, 2), 'night', x.nn,
@@ -6719,7 +6737,9 @@ begin
       'sold', coalesce((select sum(qty) from fish_sales s where s.user_id = u and s.day = x.day), 0),
       'season', fx_season((x.day + 1)::timestamp at time zone 'Europe/Tallinn' - interval '12 hours')) as j
     from (select (caught_at at time zone 'Europe/Tallinn')::date as day, count(*) n, sum(weight) kg, count(*) filter (where night) nn
-          from fish_catches where user_id = u and not bought group by 1 order by 1 desc limit 30) x) q);
+          from fish_catches where user_id = u and not bought
+            and (p_month is null or (caught_at >= (m0::timestamp at time zone 'Europe/Tallinn') and caught_at < ((m0 + interval '1 month')::timestamp at time zone 'Europe/Tallinn')))
+          group by 1 order by 1 desc limit 31) x) q);
 end $$;
 
 -- 6w. Kaluri statistika: kõik numbrid tulevad mängija enda päris püükidest
@@ -7229,6 +7249,7 @@ begin
   v_xp := round(v_xp * ck)::int;
   update fisher_proc set xp = fisher_proc.xp + v_xp, rep = fisher_proc.rep + v_rep where user_id = u;
   lv2 := fx_proc_lvl(p.xp + v_xp);
+  perform fx_log(u, 'tootlus', jsonb_build_object('kind', j.kind, 'n', coalesce(array_length(qs, 1), 0), 'recipe', r.name, 'times', times, 'best', best, 'combo', cb));
   return proc_state() || jsonb_build_object('result', jsonb_build_object('kind', j.kind, 'got', got, 'q', to_jsonb(qs), 'best', best, 'xp', v_xp, 'rep', v_rep, 'acc', round(acc, 2),
     'stages', case when j.kind = 'clean' then jsonb_build_array(round(a1, 2), round(a2, 2), round(a3, 2), round(a4, 2)) end, 'gall', gall,
     'lvlup', case when lv2 > lv then lv2 end, 'recipe', r.id, 'out_kind', r.out_kind, 'res', case when j.kind = 'craft' then r.res end, 'times', times,
@@ -7887,6 +7908,7 @@ begin
   update saves set data = jsonb_set(jsonb_set(data, '{res,wood}', to_jsonb(w - (k ->> 'wood')::int)), '{res,stone}', to_jsonb(st - (k ->> 'stone')::int)) where user_id = u;
   update fishers set gold = gold - (k ->> 'gold')::int where user_id = u;
   update fisher_cabin set up_at = now() + make_interval(secs => round((k ->> 'hours')::numeric * 3600)::int) where user_id = u and room = r.id;
+  perform fx_log(u, 'majaup', jsonb_build_object('room', r.name));
   return cabin_state() || jsonb_build_object('spent', k, 'upgrading', r.id);
 end $$;
 -- saunaõhtu: kord päevas kogemus ja erisöödad (rohkem kõrgema saunaga)
@@ -8068,6 +8090,7 @@ begin
   update fishers set gold = gold - (nx ->> 'cost')::int where user_id = u;
   if d.user_id is null then insert into fisher_drone(user_id, bat, dock_at) values (u, 100, now());
   else update fisher_drone set lvl = lvl + 1, last_at = case when spot is not null then now() end where user_id = u; end if;
+  perform fx_log(u, 'droonost', jsonb_build_object('name', nx ->> 'name', 'lvl', nx -> 'lvl'));
   return drone_state() || jsonb_build_object('bought', nx);
 end $$;
 create or replace function public.drone_send(p_spot text, p_bait text) returns jsonb language plpgsql security definer set search_path = public as $$
@@ -8195,7 +8218,44 @@ begin
   if d.auto then update fisher_drone set bat = (sm ->> 'bat')::numeric, last_at = now() where user_id = u; end if; -- autopiloot: jätka sealt, kus aku praegu on
   xp := xp * fx_xp_mult();
   levels := fx_add_xp(u, xp);
+  perform fx_log(u, 'droon', jsonb_build_object('n', jsonb_array_length(got), 'spot', d.spot, 'items', jsonb_array_length(items)));
   return drone_state() || jsonb_build_object('collected', jsonb_build_object('fish', got, 'xp', xp, 'spot', d.spot, 'items', items), 'lvlup', to_jsonb(levels), 'ach', fx_check_ach(u));
+end $$;
+
+-- ---------------------------------------------------------------------
+-- ---------------------------------------------------------------------
+-- 6z-päevik. Kalapüügi päevik: üksikute kalade ajalugu ja tegevuste ajajoon
+-- ---------------------------------------------------------------------
+-- Minu saak: iga püütud kala (uusimad enne), filtrid liigi / koha / harulduse järgi, lehekaupa (p_before = viimase id)
+create or replace function public.fish_log(p_species text default null, p_spot text default null, p_rarity int default null, p_before bigint default null, p_limit int default 40)
+returns jsonb language plpgsql stable security definer set search_path = public as $$
+declare u uuid := fx_uid(); lim int := least(80, greatest(10, coalesce(p_limit, 40))); res jsonb;
+begin
+  select coalesce(jsonb_agg(jsonb_build_object('id', c.id, 'species', c.species, 'rarity', c.rarity, 'weight', c.weight, 'spot', c.spot, 'at', c.caught_at,
+      'status', c.status, 'giant', c.giant, 'len', c.length_cm, 'age', c.age, 'trap', c.trap, 'night', c.night, 'weather', c.weather) order by c.id desc), '[]') into res
+  from (select * from fish_catches c where c.user_id = u and not c.bought and c.status <> 'cast'
+          and (p_species is null or c.species = p_species) and (p_spot is null or c.spot = p_spot) and (p_rarity is null or c.rarity = p_rarity)
+          and (p_before is null or c.id < p_before)
+        order by c.id desc limit lim) c;
+  return jsonb_build_object('list', res, 'more', jsonb_array_length(res) >= lim);
+end $$;
+-- Tegevused: ajajoon logist, uudistest, saavutustest, võistlustest, Kalatunnist, kahevõitlustest ja saladustest
+create or replace function public.fish_activity(p_before timestamptz default null, p_limit int default 40) returns jsonb language plpgsql stable security definer set search_path = public as $$
+declare u uuid := fx_uid(); lim int := least(80, greatest(10, coalesce(p_limit, 40))); v_b timestamptz := coalesce(p_before, now() + interval '1 day'); res jsonb;
+begin
+  select coalesce(jsonb_agg(jsonb_build_object('at', x.at, 'kind', x.kind, 'data', x.data) order by x.at desc), '[]') into res from (
+    select * from (
+      select l.at, l.kind, l.data from fisher_log l where l.user_id = u and l.at < v_b
+      union all select n.at, 'n_' || n.kind, n.data from fish_news n where n.user_id = u and n.at < v_b and n.bot is null and n.kind not in ('boss_team')
+      union all select a.at, 'ach', jsonb_build_object('id', a.ach, 'name', (select name from fish_achievements where id = a.ach)) from fish_unlocked a where a.user_id = u and a.at < v_b
+      union all select z.at, 'prize', jsonb_build_object('comp', z.comp, 'place', z.place) from fish_prizes z where z.user_id = u and z.at < v_b
+      union all select k.at, 'kalatund', jsonb_build_object('day', k.day, 'pts', s.pts, 'fish', s.fish, 'dmg', s.dmg) from kalatund_prize k left join kalatund_score s on s.day = k.day and s.user_id = k.user_id where k.user_id = u and k.at < v_b
+      union all select coalesce(dl.end_at, dl.created_at), 'duel', jsonb_build_object('won', dl.winner = u, 'draw', dl.winner is null, 'stake', dl.stake,
+          'vs', coalesce((select name from profiles where id = case when dl.a = u then dl.b else dl.a end), (select name from fish_bots where id = dl.bot)))
+        from fish_duels dl where (dl.a = u or dl.b = u) and dl.status = 'done' and coalesce(dl.end_at, dl.created_at) < v_b
+      union all select sf.at, 'secret', jsonb_build_object('id', sf.secret) from secret_found sf where sf.user_id = u and sf.at < v_b
+    ) y order by y.at desc limit lim) x;
+  return jsonb_build_object('list', res, 'more', jsonb_array_length(res) >= lim);
 end $$;
 
 -- ---------------------------------------------------------------------
@@ -8219,7 +8279,7 @@ do $$ declare r record; begin
               'gear_state','gear_buy','license_buy','trap_set','trap_lift','trap_collect',
               'wear_state','clothes_buy','clothes_wear','clothes_auto','clothes_autoset','clothes_color',
               'event_state','event_quest_claim','event_prize_claim','journey_advance','duel_ping','duel_invite','duel_answer',
-              'weather_state', 'duel_invite_bot', 'presence_ping', 'journey_swap', 'cabin_state', 'cabin_build', 'cabin_rush', 'cabin_upgrade', 'cabin_saun', 'proc_daily_claim', 'skills_state', 'skill_up', 'skills_reset', 'drone_state', 'drone_buy', 'drone_send', 'drone_recall', 'drone_collect', 'drone_charge', 'drone_part_up', 'drone_auto_buy', 'fish_diary', 'fish_stats', 'kingdom_news_older', 'license_state', 'license_buy2', 'away_digest', 'cabin_repair', 'proc_state', 'proc_start', 'proc_finish', 'proc_cancel', 'proc_upgrade', 'proc_sell', 'proc_order', 'proc_quest', 'proc_feed', 'biz_state', 'biz_accept', 'biz_decline', 'biz_deliver', 'biz_offer', 'smoke_state', 'smoke_start', 'smoke_take', 'smoke_upgrade', 'smoke_buy', 'smoke_sell', 'fleet_state', 'fleet_buy', 'fleet_upgrade', 'fleet_repair', 'fleet_crew', 'fleet_send', 'fleet_collect', 'bots_world', 'bot_gift_send', 'bot_aquarium_like')) loop
+              'weather_state', 'duel_invite_bot', 'presence_ping', 'journey_swap', 'cabin_state', 'cabin_build', 'cabin_rush', 'cabin_upgrade', 'cabin_saun', 'proc_daily_claim', 'skills_state', 'skill_up', 'skills_reset', 'drone_state', 'drone_buy', 'drone_send', 'drone_recall', 'drone_collect', 'drone_charge', 'drone_part_up', 'drone_auto_buy', 'fish_log', 'fish_activity', 'fish_diary', 'fish_stats', 'kingdom_news_older', 'license_state', 'license_buy2', 'away_digest', 'cabin_repair', 'proc_state', 'proc_start', 'proc_finish', 'proc_cancel', 'proc_upgrade', 'proc_sell', 'proc_order', 'proc_quest', 'proc_feed', 'biz_state', 'biz_accept', 'biz_decline', 'biz_deliver', 'biz_offer', 'smoke_state', 'smoke_start', 'smoke_take', 'smoke_upgrade', 'smoke_buy', 'smoke_sell', 'fleet_state', 'fleet_buy', 'fleet_upgrade', 'fleet_repair', 'fleet_crew', 'fleet_send', 'fleet_collect', 'bots_world', 'bot_gift_send', 'bot_aquarium_like')) loop
     execute format('revoke all on function %s from public, anon', r.sig);
     if r.proname like 'fx\_%' then
       execute format('revoke all on function %s from authenticated', r.sig);

@@ -17525,6 +17525,15 @@ document.head.insertAdjacentHTML('beforeend', `<style>
 .ph-skr canvas{width:70px;height:36px}.ph-skr b{font-size:14px;color:#f2efe4}.ph-skr small{font-size:12px;color:var(--muted)}
 .ph-skr .bar{height:6px;border-radius:3px;background:rgba(255,255,255,.08);overflow:hidden;margin-top:4px}.ph-skr .bar i{display:block;height:100%;background:var(--rc,#7fe0a0)}
 .ph-skr .n{font:800 18px/1 var(--f-body);color:#ffe08a;text-align:right}
+.ph-filt{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}.ph-filt label{display:grid;gap:3px;font-size:12px;color:var(--muted)}
+.ph-filt select{width:100%;padding:8px;border-radius:10px;background:rgba(0,0,0,.3);color:#eef4f0;border:1px solid rgba(127,224,160,.25);font:inherit;font-size:13.5px}
+.ph-one{grid-template-columns:70px minmax(0,1fr) auto}
+.ph-st{font-size:11.5px;font-weight:800;padding:4px 9px;border-radius:999px;color:var(--sc);background:color-mix(in srgb,var(--sc) 15%,transparent);border:1px solid color-mix(in srgb,var(--sc) 40%,transparent);white-space:nowrap}
+.ph-day{position:relative;margin:10px 0 4px -22px;padding-left:22px;font-size:12.5px;font-weight:800;color:#7fe0a0;text-transform:capitalize}
+.ph-act{position:relative;display:grid;grid-template-columns:28px minmax(0,1fr) auto;gap:8px;align-items:center;padding:6px 0;font-size:14px;color:#eef4f0}
+.ph-act::before{content:"";position:absolute;left:-18px;top:50%;width:8px;height:8px;margin-top:-4px;border-radius:50%;background:#7fe0a0;box-shadow:0 0 0 3px rgba(14,28,22,.9)}
+.ph-act .ic{font-size:18px;text-align:center}.ph-act small{font-size:12px;color:var(--muted)}
+@media (max-width:600px){.ph-filt{grid-template-columns:1fr 1fr}.ph-filt label:last-child{grid-column:1/-1}}
 .ph-tools{display:flex;gap:6px;flex-wrap:wrap}
 .ph-tools button{border:1px solid rgba(127,224,160,.25);background:rgba(0,0,0,.2);color:#dfe8ec;border-radius:999px;padding:6px 12px;font:inherit;font-size:13px;cursor:pointer}
 .ph-tools button.on{background:rgba(127,224,160,.22);border-color:#7fe0a0;color:#fff}
@@ -17552,7 +17561,7 @@ function phTab() {
   let h = phHead(s);
   if (s === 'ulevaade') h += phKs([0, 6, 5], true);
   else if (s === 'rekordid') h += phKs([2, 3]);
-  else if (s === 'tegevused') h += phKs([1]);
+  else if (s === 'tegevused') h += phKs([1]) + phAct();
   else if (s === 'saavutused') h += phKs([4]) + phAchAll();
   else if (s === 'kalender') h += phCal();
   else if (s === 'kollektsioon') h += phColl();
@@ -17560,14 +17569,26 @@ function phTab() {
   return h;
 }
 /* ---------- Kalender ---------- */
+// kuu püügipäevad (server fish_diary(p_month)); hoitakse meeles kuude kaupa
+PH.cal = {};
+async function phCalLoad(mKey) {
+  if (PH.cal[mKey] && (PH.cal[mKey].at > Date.now() - 60000 || PH.cal[mKey].loading)) return;
+  PH.cal[mKey] = Object.assign(PH.cal[mKey] || {}, { loading: true });
+  try { const d = await rpc('fish_diary', { p_month: mKey + '-01' }); PH.cal[mKey] = { d, at: Date.now() } } catch (e) { PH.cal[mKey] = { d: [], at: Date.now(), err: e.message } }
+  if (FV.open && FV.tab === 'paevik' && PH.sec === 'kalender') renderFV(true);
+}
+function phFirstMonth() { let m = ''; for (const b of Object.values(FS.book || {})) { const k = String(b.fa || '').slice(0, 7); if (k && (!m || k < m)) m = k } return m }
 function phCal() {
-  if (!DI.d) { diLoad(); return '<div class="fv-card"><p class="lead">Laen püügipäevi…</p></div>' }
-  const today = diToday(), byDay = {}; DI.d.forEach(d => byDay[d.day] = d);
+  const today = diToday();
   const base = PH.month ? new Date(PH.month + '-15T12:00:00') : new Date(), y = base.getFullYear(), m = base.getMonth();
+  const mKey = `${y}-${String(m + 1).padStart(2, '0')}`, C = PH.cal[mKey];
+  if (!C || !C.d) { phCalLoad(mKey); return '<div class="fv-card"><p class="lead">Laen püügipäevi…</p></div>' }
+  if (C.at < Date.now() - 60000) phCalLoad(mKey);
+  const byDay = {}; C.d.forEach(d => byDay[d.day] = d);
   const first = new Date(y, m, 1, 12), days = new Date(y, m + 1, 0).getDate(), off = (first.getDay() + 6) % 7;
-  const maxN = Math.max(1, ...DI.d.map(d => d.n)), mKey = `${y}-${String(m + 1).padStart(2, '0')}`;
-  const inMonth = DI.d.filter(d => d.day.startsWith(mKey)), tot = inMonth.reduce((a, d) => a + d.n, 0);
-  const oldest = DI.d.length ? DI.d[DI.d.length - 1].day.slice(0, 7) : mKey, nowKey = today.slice(0, 7);
+  const maxN = Math.max(1, ...C.d.map(d => d.n));
+  const inMonth = C.d, tot = inMonth.reduce((a, d) => a + d.n, 0);
+  const oldest = phFirstMonth() || mKey, nowKey = today.slice(0, 7);
   let g = ['E', 'T', 'K', 'N', 'R', 'L', 'P'].map(x => `<span class="wd">${x}</span>`).join('') + '<span></span>'.repeat(off);
   for (let d = 1; d <= days; d++) {
     const iso = `${mKey}-${String(d).padStart(2, '0')}`, x = byDay[iso];
@@ -17577,7 +17598,7 @@ function phCal() {
   const monthName = first.toLocaleDateString('et-EE', { month: 'long', year: 'numeric' });
   let h = `<div class="fv-card"><div class="ph-mnav"><button class="ph-back" type="button" data-phm="-1" ${mKey <= oldest ? 'disabled' : ''}>‹ Eelmine</button><b>${monthName}</b><button class="ph-back" type="button" data-phm="1" ${mKey >= nowKey ? 'disabled' : ''}>Järgmine ›</button></div>
     <p class="lead" style="margin:0">${inMonth.length ? `${inMonth.length} püügipäeva · ${fmt(tot)} kala. Mida rohelisem päev, seda rohkem kala. Kollane täpp = uus liik. Vajuta päevale, et näha kokkuvõtet.` : 'Sel kuul pole veel püügipäevi.'}</p>
-    <div class="ph-cal">${g}</div><small class="lead">Päevikus on viimased 30 püügipäeva.</small></div>`;
+    <div class="ph-cal">${g}</div></div>`;
   const sel = PH.day && byDay[PH.day];
   if (sel) h += `<div class="fv-card">${diCard(sel, today)}</div>`;
   return h;
@@ -17598,7 +17619,42 @@ function phColl() {
   return h;
 }
 /* ---------- Minu saak: kõik püütud kalad liikide kaupa ---------- */
+const PH_ST = { kept: ['Saagis', '#7fe0a0'], sold: ['Müüdud', '#ffd84a'], cleaned: ['Puhastatud', '#f4a58a'], market: ['Turul', '#9ad8ff'], listed: ['Turul', '#9ad8ff'], trophy: ['Trofee', '#ffc86e'],
+  tank: ['Akvaariumis', '#6ad8ff'], lab: ['Laboris', '#c49aff'], parent: ['Laboris', '#c49aff'], traded: ['Vahetatud', '#c8d4da'], delivered: ['Tellimusse', '#c8d4da'], smoked: ['Suitsutatud', '#e8b070'], released: ['Lastud vabaks', '#9ad8ff'] };
+PH.log = { list: null, more: false, loading: false, f: { species: '', spot: '', rarity: '' } };
+async function phLogLoad(more) {
+  const L = PH.log; if (L.loading) return; L.loading = true;
+  const last = more && L.list && L.list.length ? L.list[L.list.length - 1].id : null;
+  try {
+    const r = await rpc('fish_log', { p_species: L.f.species || null, p_spot: L.f.spot || null, p_rarity: L.f.rarity ? +L.f.rarity : null, p_before: last, p_limit: 40 });
+    L.list = more && L.list ? L.list.concat(r.list) : r.list; L.more = r.more; L.err = '';
+  } catch (e) { L.err = e.message; if (!L.list) L.list = [] }
+  L.loading = false; if (FV.open && FV.tab === 'paevik' && PH.sec === 'saak') renderFV(true);
+}
+function phLogHtml() {
+  const L = PH.log, book = FS.book || {};
+  if (!L.list) { phLogLoad(); return '<div class="fv-card"><p class="lead">Laen püütud kalu…</p></div>' }
+  const sps = FD.species.filter(s => book[s.id]).sort((a, b) => a.name.localeCompare(b.name, 'et')), spots = Object.values(FD.spot || {});
+  const dt = v => { const d = new Date(v); return d.toLocaleDateString('et-EE', { day: 'numeric', month: 'short', year: 'numeric' }) + ' ' + d.toLocaleTimeString('et-EE', { hour: '2-digit', minute: '2-digit' }) };
+  let h = `<div class="fv-card"><div class="ph-filt"><label>Liik<select data-phf="species"><option value="">Kõik liigid</option>${sps.map(s => `<option value="${s.id}" ${L.f.species === s.id ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}</select></label>
+    <label>Koht<select data-phf="spot"><option value="">Kõik kohad</option>${spots.map(s => `<option value="${s.id}" ${L.f.spot === s.id ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}</select></label>
+    <label>Haruldus<select data-phf="rarity"><option value="">Kõik</option>${[1, 2, 3, 4, 5, 6].map(r => `<option value="${r}" ${+L.f.rarity === r ? 'selected' : ''}>${RAR2[r][0]}</option>`).join('')}</select></label></div></div>`;
+  if (L.err) h += `<div class="fv-card"><p class="lead">${esc(L.err)}</p></div>`;
+  if (!L.list.length) return h + '<div class="fv-card"><p class="lead">Selliseid kalu pole veel püütud.</p></div>';
+  h += `<div class="fv-card"><div class="ph-sk">${L.list.map(c => { const s = FD.sp[c.species], rc = RAR2[c.rarity][1], st = PH_ST[c.status] || [c.status, '#c8d4da'], sp = FD.spot[c.spot];
+    return `<div class="ph-skr ph-one" style="--rc:${rc}"><canvas data-fl="${c.species}" data-r="${c.rarity}"></canvas><div><b>${esc(s ? s.name : c.species)}</b>${c.giant ? ' <small style="color:#ffd84a">🐋 hiiglane</small>' : ''} <small style="color:${rc}">${RAR2[c.rarity][0]}</small><br>
+      <small>${s ? fSize(s, +c.weight) : fKg(+c.weight)}${c.age != null ? ' · ' + fAgeTxt(+c.age) : ''} · ${sp ? esc(sp.name) : ''}${c.trap === 'droon' ? ' · 🛸 droon' : c.trap ? ' · 🪤 püünis' : ''}${c.night ? ' · 🌙' : ''}</small><br><small>${dt(c.at)}</small></div>
+      <span class="ph-st" style="--sc:${st[1]}">${st[0]}</span></div>` }).join('')}</div>
+    ${L.more ? `<div style="margin-top:10px;text-align:center"><button class="btn ghost" type="button" data-phmore="log" ${L.loading ? 'disabled' : ''}>${L.loading ? 'Laen…' : 'Näita rohkem'}</button></div>` : ''}</div>`;
+  return h;
+}
 function phSaak() {
+  const view = PH.view || 'liigid';
+  const tabs = `<div class="ph-tools" style="margin-bottom:2px"><button type="button" class="${view === 'liigid' ? 'on' : ''}" data-phv="liigid">🐟 Liikide kaupa</button><button type="button" class="${view === 'koik' ? 'on' : ''}" data-phv="koik">📜 Iga kala eraldi</button></div>`;
+  if (view === 'koik') return `<div class="fv-card">${tabs}<p class="lead" style="margin:0">Iga kala, mille oled kunagi püüdnud: millal, kus, kui suur ja mis temast sai. Uusimad on üleval.</p></div>` + phLogHtml();
+  return `<div class="fv-card">${tabs}</div>` + phSaakSp();
+}
+function phSaakSp() {
   const book = FS.book || {}, sortBy = PH.sort || 'n';
   const list = FD.species.filter(s => book[s.id]).map(s => ({ s, b: book[s.id] }));
   list.sort((a, b) => sortBy === 'max' ? (+b.b.max / (b.s.max_w || 1)) - (+a.b.max / (a.s.max_w || 1)) : sortBy === 'r' ? b.s.rarity - a.s.rarity || b.b.n - a.b.n : b.b.n - a.b.n);
@@ -17611,6 +17667,54 @@ function phSaak() {
     return `<div class="ph-skr" style="--rc:${rc}"><canvas data-fl="${s.id}" data-r="${s.rarity}"></canvas><div><b>${esc(s.name)}</b> <small style="color:${rc}">${RAR2[s.rarity][0]}</small><br><small>Suurim ${fSize(s, +b.max)}</small><div class="bar"><i style="width:${(b.n / mx * 100).toFixed(1)}%"></i></div></div><div class="n">${fmt(b.n)}<small style="display:block;font-size:11px;font-weight:600">püütud</small></div></div>` }).join('')}</div></div>`;
   return h;
 }
+/* ---------- Tegevuste ajajoon (fish_activity) ---------- */
+PH.act = { list: null, more: false, loading: false };
+async function phActLoad(more) {
+  const A = PH.act; if (A.loading) return; A.loading = true;
+  const last = more && A.list && A.list.length ? A.list[A.list.length - 1].at : null;
+  try { const r = await rpc('fish_activity', { p_before: last, p_limit: 40 }); A.list = more && A.list ? A.list.concat(r.list) : r.list; A.more = r.more; A.err = '' } catch (e) { A.err = e.message; if (!A.list) A.list = [] }
+  A.loading = false; if (FV.open && FV.tab === 'paevik' && PH.sec === 'tegevused') renderFV(true);
+}
+function phActTxt(a) {
+  const d = a.data || {}, sp = id => esc((FD.sp[id] || {}).name || id || 'kala'), spot = id => esc((FD.spot[id] || {}).name || id || '');
+  const T = {
+    droon: ['🛸', `Droon tõi ${d.n} kala${d.spot ? ' – ' + spot(d.spot) : ''}${d.items ? ` ja ${d.items} eset` : ''}`],
+    droonost: ['🛸', `Said uue drooni „${esc(d.name || '')}“`],
+    tootlus: ['🔪', d.kind === 'clean' ? `Puhastasid ${d.n} kala${d.combo >= 2 ? ` · parim kombo x${d.combo}` : ''}` : `Valmistasid: ${esc(d.recipe || '')}${d.times > 1 ? ` ×${d.times}` : ''}`],
+    retk: ['⛵', `Retk lõppes${d.region ? ': ' + esc(d.region) : ''}${d.gold ? ` · +${fmt(+d.gold)} kulda` : ''}`],
+    laev: ['🚢', `Ehitasid laeva „${esc(d.name || '')}“`],
+    maja: ['🏚', `Taastasid Kalurimajas: ${esc(d.room || '')}`],
+    majaup: ['🔨', `Hakkasid uuendama: ${esc(d.room || '')}`],
+    ach: ['🎖', `Avasid saavutuse „${esc(d.name || d.id)}“`],
+    prize: ['🏆', `Võistluse auhind – ${d.place}. koht`],
+    kalatund: ['🐉', `Kalatund: ${fmt(+d.pts || 0)} punkti, ${d.fish || 0} kala`],
+    duel: ['⚔️', d.draw ? `Kahevõitlus${d.vs ? ' vs ' + esc(d.vs) : ''} jäi viiki` : d.won ? `Võitsid kahevõitluse${d.vs ? ' vs ' + esc(d.vs) : ''}${d.stake ? ` (+${fmt(+d.stake)} kulda)` : ''}` : `Kaotasid kahevõitluse${d.vs ? ' vs ' + esc(d.vs) : ''}`],
+    secret: ['📜', 'Leidsid ühe saladuse'],
+    n_first: ['✨', `Püüdsid kuningriigi esimesena liigi ${sp(d.species)}`],
+    n_catch: ['🌟', `Püüdsid haruldase kala: ${sp(d.species)}${d.weight ? ' ' + fKg(+d.weight) : ''}`],
+    n_giant: ['🐋', `Püüdsid hiiglase: ${sp(d.species)}${d.weight ? ' ' + fKg(+d.weight) : ''}`],
+    n_grecord: ['🏆', `Uus mängurekord: ${sp(d.species)}${d.weight ? ' ' + fKg(+d.weight) : ''}`],
+    n_pbig: ['🎣', `Elu suurim kala: ${sp(d.species)}${d.weight ? ' ' + fKg(+d.weight) : ''}`],
+    n_chest: ['💰', `Leidsid kuldse aardekirstu${d.gold ? ` (+${fmt(+d.gold)} kulda)` : ''}`],
+    n_comp: ['🏅', 'Said võistlusel auhinnakoha'],
+    n_boss: ['⚔️', 'Andsid järvekoletisele viimase löögi!'],
+    n_kalatund: ['👑', `Võitsid Kalatunni${d.pts ? ` (${fmt(+d.pts)} punkti)` : ''}`],
+    n_kuldne: ['✨', `Leidsid Kalatunni kuldse kala: ${sp(d.species)}`]
+  };
+  return T[a.kind] || [a.kind.startsWith('n_') ? '📰' : '•', esc(a.kind.replace(/^n_/, ''))];
+}
+function phAct() {
+  const A = PH.act;
+  if (!A.list) { phActLoad(); return '<div class="fv-card"><p class="lead">Laen tegevusi…</p></div>' }
+  let h = `<div class="fv-card"><h2>🕓 Ajajoon</h2><p class="lead" style="margin:0">Kõik, mida oled kalurina teinud – uusimad üleval. Droon, puhastamine, retked ja Kalurimaja kogunevad siia alates tänasest.</p>`;
+  if (!A.list.length) return h + '<p class="lead">Siia ilmuvad sinu tegevused: püütud rekordid, puhastused, droon, retked, võistlused ja palju muud.</p></div>';
+  let lastDay = '';
+  h += `<div class="ph-tl">${A.list.map(a => { const [ic, t] = phActTxt(a), d = new Date(a.at), day = d.toLocaleDateString('et-EE', { weekday: 'long', day: 'numeric', month: 'long' });
+    const sep = day !== lastDay ? `<div class="ph-day">${esc(day)}</div>` : ''; lastDay = day;
+    return `${sep}<div class="ph-act"><span class="ic">${ic}</span><span>${t}</span><small>${d.toLocaleTimeString('et-EE', { hour: '2-digit', minute: '2-digit' })}</small></div>` }).join('')}</div>
+    ${A.more ? `<div style="margin-top:10px;text-align:center"><button class="btn ghost" type="button" data-phmore="act" ${A.loading ? 'disabled' : ''}>${A.loading ? 'Laen…' : 'Näita vanemaid'}</button></div>` : ''}</div>`;
+  return h;
+}
 /* ---------- Saavutused: kõik märgid ja tiitlid ---------- */
 function phAchAll() {
   const got = FS.ach || {};
@@ -17620,13 +17724,19 @@ function phAchAll() {
 }
 FTAB_FN.paevik = phTab;
 document.addEventListener('click', e => {
-  const b = e.target.closest('[data-ph],[data-phday],[data-phm],[data-phs]'); if (!b || b.disabled) return;
-  if (b.dataset.ph != null) { PH.sec = b.dataset.ph; PH.day = ''; if (PH.sec === 'kalender' || PH.sec === '') diLoad(); if (['ulevaade', 'rekordid', 'tegevused', 'saavutused'].includes(PH.sec)) { KS.anim = ''; ksLoad() } }
+  const b = e.target.closest('[data-ph],[data-phday],[data-phm],[data-phs],[data-phv],[data-phmore]'); if (!b || b.disabled) return;
+  if (b.dataset.phmore) { if (b.dataset.phmore === 'log') phLogLoad(true); else phActLoad(true); return }
+  if (b.dataset.phv) { PH.view = b.dataset.phv; renderFV(true); return }
+  if (b.dataset.ph != null) { PH.sec = b.dataset.ph; PH.day = ''; if (PH.sec === 'tegevused') phActLoad(); if (PH.sec === 'saak' && PH.view === 'koik') phLogLoad(); if (PH.sec === 'kalender' || PH.sec === '') diLoad(); if (['ulevaade', 'rekordid', 'tegevused', 'saavutused'].includes(PH.sec)) { KS.anim = ''; ksLoad() } }
   else if (b.dataset.phday) PH.day = PH.day === b.dataset.phday ? '' : b.dataset.phday;
   else if (b.dataset.phm) { const base = PH.month ? new Date(PH.month + '-15T12:00:00') : new Date(); base.setMonth(base.getMonth() + +b.dataset.phm); PH.month = phDayIso(base).slice(0, 7); PH.day = '' }
   else if (b.dataset.phs) PH.sort = b.dataset.phs;
   renderFV(true);
   const fv = document.getElementById('fishView'); if (fv && b.dataset.ph != null) fv.scrollTop = 0;
+});
+document.addEventListener('change', e => {
+  const sel = e.target.closest('[data-phf]'); if (!sel) return;
+  PH.log.f[sel.dataset.phf] = sel.value; PH.log.list = null; phLogLoad(); renderFV(true);
 });
 // vanad lingid statistikale suunatakse päeviku ülevaatesse
 {
