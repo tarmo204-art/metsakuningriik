@@ -346,7 +346,7 @@ function drawFishReal(c, L, look, t, sid) {
   const [body, back, belly, fin] = look.c || ['#9fb4bc', '#4a6a7a', '#eef4f6', '#7a9aaa'];
   const pat = SP_PAT[sid] || (look.st ? 'bars' : look.sp ? 'spots' : 'none'), detail = L >= 44, lw = Math.max(.7, L * .008);
   const ghost = GHOST[sid];
-  if (look.g) { const g = c.createRadialGradient(0, 0, 0, 0, 0, L * .7); g.addColorStop(0, look.g + '77'); g.addColorStop(1, look.g + '00'); c.fillStyle = g; c.fillRect(-L, -L, L * 2, L * 2) }
+  if (look.g && !FISH_FLAT) { const g = c.createRadialGradient(0, 0, 0, 0, 0, L * .7); g.addColorStop(0, look.g + '77'); g.addColorStop(1, look.g + '00'); c.fillStyle = g; c.fillRect(-L, -L, L * 2, L * 2) }
   if (a.flat) return drawFlat(c, L, a, body, back, belly, fin, t, detail, lw);
   if (a.eel) return drawEel(c, L, a, body, back, belly, fin, t, detail, lw, look, sid);
   if (ghost) c.globalAlpha *= .82;
@@ -526,7 +526,8 @@ const ROD_ST = {
 };
 function metalGrad(c, x0, y0, x1, y1, col) { const g = c.createLinearGradient(x0, y0, x1, y1); g.addColorStop(0, fShade(col, -.35)); g.addColorStop(.35, fShade(col, .45)); g.addColorStop(.55, col); g.addColorStop(1, fShade(col, -.45)); return g }
 function gemGrad(c, x, y, r, col) { const g = c.createRadialGradient(x - r * .35, y - r * .4, r * .05, x, y, r); g.addColorStop(0, '#ffffff'); g.addColorStop(.25, fShade(col, .35)); g.addColorStop(.75, col); g.addColorStop(1, fShade(col, -.5)); return g }
-function glowAt(c, x, y, r, col, a = .55) { const g = c.createRadialGradient(x, y, 0, x, y, r); g.addColorStop(0, hexA(col, a)); g.addColorStop(1, hexA(col, 0)); c.fillStyle = g; c.fillRect(x - r, y - r, r * 2, r * 2) }
+var FISH_FLAT = false; // kalapiltidel (kaardid, nimekirjad) ilma kumata
+function glowAt(c, x, y, r, col, a = .55) { if (FISH_FLAT) return; const g = c.createRadialGradient(x, y, 0, x, y, r); g.addColorStop(0, hexA(col, a)); g.addColorStop(1, hexA(col, 0)); c.fillStyle = g; c.fillRect(x - r, y - r, r * 2, r * 2) }
 function gSparkle(c, x, y, r, col = '#ffffff') { c.fillStyle = col; c.beginPath(); c.moveTo(x, y - r); c.quadraticCurveTo(x, y, x + r, y); c.quadraticCurveTo(x, y, x, y + r); c.quadraticCurveTo(x, y, x - r, y); c.quadraticCurveTo(x, y, x, y - r); c.fill() }
 function drawRod(c, S, id, t, upg = 0, ench = '', elvl = 0) {
   const x0 = -S * .42, y0 = S * .36, x1 = S * .44, y1 = -S * .4;
@@ -817,12 +818,11 @@ function paintFishCanvases(root) {
     // kast taustaga ainult siis, kui seda eraldi küsitakse (data-bg) – muidu on kala vabalt kaardi peal, ümber ainult pehme harulduse kuma
     if (cv2.dataset.bg) { const g = c.createLinearGradient(0, 0, 0, h); g.addColorStop(0, '#24566a'); g.addColorStop(1, '#122e3a'); c.fillStyle = g; c.fillRect(0, 0, w, h);
       const rg = c.createRadialGradient(w / 2, h / 2, 2, w / 2, h / 2, w * .6); rg.addColorStop(0, col + '40'); rg.addColorStop(1, col + '00'); c.fillStyle = rg; c.fillRect(0, 0, w, h) }
-    else if (!cv2.dataset.nobg && r >= 2) { c.save(); c.translate(w / 2, h / 2); c.scale(1, Math.min(1, h / w * 1.4)); const R = Math.min(w, h / Math.min(1, h / w * 1.4)) * .46;
-      const rg = c.createRadialGradient(0, 0, 1, 0, 0, R); rg.addColorStop(0, col + (r >= 4 ? '38' : '24')); rg.addColorStop(1, col + '00'); c.fillStyle = rg; c.beginPath(); c.arc(0, 0, R, 0, 7); c.fill(); c.restore() }
+    // harulduse kumat väikestel piltidel ei ole (ainult kala ise)
     const sp = FD.sp[cv2.dataset.fl], junk = cv2.dataset.junk;
     const oy = +cv2.dataset.oy || 0, mid = cv2.dataset.mid, L = mid ? Math.min(w * .62, h * .54 / fishFit(sp && sp.look)) : Math.min(w * (oy ? .62 : .8), h * (.82 - oy * 1.6) / fishFit(sp && sp.look)); // mid: kala keskel, ruumi teksti jaoks üleval ja all // oy: kala allapoole (pildi peal on tekst)
     if (cv2.dataset.unk === '1') { c.filter = 'brightness(0)'; c.globalAlpha = .85 }
-    drawLook(c, w / 2, h * (.5 + oy), L, sp && sp.look, 0, 1, junk);
+    FISH_FLAT = !cv2.dataset.bg; try { drawLook(c, w / 2, h * (.5 + oy), L, sp && sp.look, 0, 1, junk) } finally { FISH_FLAT = false }
     c.filter = 'none'; c.globalAlpha = 1;
     // servad sujuvalt läbipaistvaks, et kala kuma ei jätaks pildi ümber kandilist kasti
     if (!cv2.dataset.bg) {

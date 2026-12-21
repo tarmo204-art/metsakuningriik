@@ -20,7 +20,7 @@ Object.assign(KI_GRP, { aikeseangerjas: 'angerjas', kristallangerjas: 'angerjas'
 
 // eriefektid: joonistatakse kala peale (x,y = kala keskpunkt, L = pikkus, t = aeg sekundites)
 function mfStar(c, x, y, r, col) { c.beginPath(); for (let i = 0; i < 10; i++) { const a = -Math.PI / 2 + i * Math.PI / 5, rr = i % 2 ? r * .45 : r; c.lineTo(x + Math.cos(a) * rr, y + Math.sin(a) * rr) } c.closePath(); c.fillStyle = col; c.fill() }
-function mfGlow(c, x, y, r, col, a) { const g = c.createRadialGradient(x, y, 0, x, y, r); g.addColorStop(0, hexA(col, a)); g.addColorStop(1, hexA(col, 0)); c.fillStyle = g; c.fillRect(x - r, y - r, r * 2, r * 2) }
+function mfGlow(c, x, y, r, col, a) { if (typeof FISH_FLAT !== 'undefined' && FISH_FLAT) return; const g = c.createRadialGradient(x, y, 0, x, y, r); g.addColorStop(0, hexA(col, a)); g.addColorStop(1, hexA(col, 0)); c.fillStyle = g; c.fillRect(x - r, y - r, r * 2, r * 2) }
 function mfFx(c, L, look, t) {
   const fx = look.fx, H = L * .16, eel = look.s === 'e';
   const rnd = k => (Math.sin(k * 12.9898) * 43758.5453) % 1, R = k => Math.abs(rnd(k));
