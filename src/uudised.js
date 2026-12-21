@@ -30,6 +30,7 @@ const NU_HL = {
   boss: n => ({ t: 'VIIMANE LÖÖK!', r: 6, cls: 'boss', ic: '⚔️', b: `Mängija ${nuWho(n)} andis Kalatunni bossile viimase löögi! Järvekoletis on alistatud.`, cg: 1 }),
   boss_team: n => { const d = n.data || {}, nm = (d.names || []).map(x => esc(x)), more = Math.max(0, (+d.n || nm.length) - nm.length);
     return { t: 'JÄRVEKOLETIS ALISTATUD!', r: 6, cls: 'boss', ic: '🐉', b: `Kalurid alistasid ühiselt Kalatunni bossi! Viimase löögi andis ${nuWho(n)}.${nm.length ? `<span class="nu-team">⚔️ Võitluses osalesid: ${nm.join(', ')}${more ? ` ja veel ${more}` : ''}</span>` : ''}`, cg: 1 } },
+  kuldne: n => { const d = n.data || {}; return { t: 'KULDNE ÕNN!', r: 5, ic: '✨', b: `Mängija ${nuWho(n)} leidis Kalatunni salajase kuldse kala: ${nuFish(d)}! Iga selline kala annab täna 10× punkte.` } },
   kalatund: n => { const d = n.data || {}; return { t: 'KALATUNNI VÕITJA!', r: 5, ic: '👑', b: `Mängija ${nuWho(n)} võitis Kalatunni${d.pts ? ` <b class="nu-kg">${fmt(d.pts)} punktiga</b>` : ''}!`, cg: 1 } }
 };
 // vanad tekstid uute liikide jaoks (kasutatakse ka teadetes ja kuningriigi paneelil)
@@ -39,6 +40,7 @@ const NU_HL = {
     const d = n.data || {}, who = `<b>${esc(n.name)}</b>${n.title ? ` <small class="lead">${esc(n.title)}</small>` : ''}`, sp = FD.sp[d.species], fn = esc(sp ? sp.name : d.species || 'kala');
     if (n.kind === 'grecord') return `${who} püüdis uue mängurekordi: <b>${fn}</b> (${fKg(+d.weight)})! 🏆`;
     if (n.kind === 'pbig') return `${who} püüdis oma elu suurima kala: <b>${fn}</b> (${fKg(+d.weight)})! 🎣`;
+    if (n.kind === 'kuldne') return `${who} leidis Kalatunni kuldse kala: <b>${fn}</b>! Täna annab see kala 10× punkte. ✨`;
     if (n.kind === 'boss_team') return `Järvekoletis on alistatud! Viimase löögi andis ${who}${d.n ? `, võitluses osales ${d.n} kalurit` : ''}. 🐉`;
     if (n.kind === 'comp' && nuPlace(d) > 1) return `${who} saavutas võistluses „${nuComp(d)}“ ${nuPlace(d)}. koha!`;
     return _nt(n);

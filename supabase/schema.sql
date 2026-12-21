@@ -3664,6 +3664,10 @@ revoke all on public.kalatund_score, public.kalatund_boss, public.kalatund_prize
 create or replace function public.fx_kt_hour() returns int language sql immutable as $$ select 20 $$;
 -- Kalatunni pikendus (nt kui server oli hõivatud): lisaminutid päeva kohta
 create table if not exists public.kalatund_ext (day date primary key, mins int not null default 0, why text);
+-- Kuldne õnn: igal Kalatunnil on üks salajane kalaliik, mis annab 10× punkte. Liik valitakse juhuslikult alles Kalatunni ajal (keegi ei tea ette).
+create table if not exists public.kalatund_gold (day date primary key, species text not null, found_by uuid, found_at timestamptz, finds int not null default 0);
+alter table public.kalatund_gold enable row level security;
+revoke all on public.kalatund_gold from anon, authenticated;
 alter table public.kalatund_ext enable row level security;
 revoke all on public.kalatund_ext from anon, authenticated;
 insert into public.kalatund_ext(day, mins, why) values ('2026-11-22', 5, 'Vabandame – server oli Kalatunni ajal hõivatud. Kalatund kestab 5 minutit kauem!')
@@ -3702,6 +3706,7 @@ end $$;
 -- kutsutakse fish_land seest: lisab punktid ja teeb bossile kahju
 create or replace function public.fx_kt_add(u uuid, p_species text, p_rarity int, p_w numeric, p_giant boolean) returns jsonb language plpgsql as $$
 declare d date := fx_today(); w record; avgw numeric; v_pts int; b kalatund_boss; v_dmg int; killed boolean := false; rise boolean := false;
+  gsp text; gold boolean := false; gfirst boolean := false;
 begin
   select * into w from fx_kt_win(d);
   if now() < w.p_from or now() >= w.p_to then return null; end if;
@@ -3710,7 +3715,21 @@ begin
   b := fx_kt_boss(d);
   -- kui koletis on lõplikult alistatud, siis punkte enam ei tule
   if b.killed_at is not null then return null; end if;
-  v_dmg := greatest(0, least(b.hp, v_pts));
+  v_dmg := greatest(0, least(b.hp, v_pts)); -- koletisele läheb tavaline kahju (Kuldne õnn tõstab ainult punkte)
+  -- Kuldne õnn: salajane liik valitakse esimesel püügil (tavaline kuni haruldane kala, mida saab mitmest kohast püüda)
+  select species into gsp from kalatund_gold where day = d;
+  if gsp is null then
+    insert into kalatund_gold(day, species)
+      select d, id from fish_species where rarity between 1 and 3 and event is null and weather is null and not night_only and not winter_only
+        and array_length(spots, 1) >= 2 order by random() limit 1
+    on conflict (day) do nothing;
+    select species into gsp from kalatund_gold where day = d;
+  end if;
+  if gsp = p_species then
+    gold := true; v_pts := v_pts * 10;
+    update kalatund_gold set finds = finds + 1, found_by = coalesce(found_by, u), found_at = coalesce(found_at, now()) where day = d returning found_by = u and finds = 1 into gfirst;
+    if gfirst then perform fx_news(u, 'kuldne', jsonb_build_object('species', gsp)); end if;
+  end if;
   insert into kalatund_score(day, user_id, pts, fish, dmg, best_rarity) values (d, u, v_pts, 1, v_dmg, p_rarity)
   on conflict (day, user_id) do update set pts = kalatund_score.pts + v_pts, fish = kalatund_score.fish + 1,
     dmg = kalatund_score.dmg + v_dmg, best_rarity = greatest(kalatund_score.best_rarity, p_rarity);
@@ -3727,7 +3746,7 @@ begin
       end if;
     end if;
   end if;
-  return jsonb_build_object('pts', v_pts, 'dmg', v_dmg, 'hp', greatest(0, b.hp - v_dmg), 'max_hp', b.max_hp, 'killed', killed, 'rise', rise);
+  return jsonb_build_object('pts', v_pts, 'dmg', v_dmg, 'hp', greatest(0, b.hp - v_dmg), 'max_hp', b.max_hp, 'killed', killed, 'rise', rise, 'gold', gold, 'gold_first', gfirst);
 end $$;
 
 create or replace function public.fx_kt_top(d date, u uuid, lim int) returns jsonb language sql stable as $$
@@ -3756,6 +3775,11 @@ begin
     and (k.day < d or now() >= w.p_to) and not exists (select 1 from kalatund_prize z where z.user_id = u and z.day = k.day);
   return jsonb_build_object('now', now(), 'active', act, 'start', w.p_from, 'end', w.p_to, 'next', nxt, 'hour', fx_kt_hour(),
     'ext', (select jsonb_build_object('mins', mins, 'why', why) from kalatund_ext where day = d and mins > 0),
+    -- Kuldne õnn: liik on näha alles siis, kui keegi on selle püüdnud (või Kalatund on läbi)
+    'gold', (select jsonb_build_object('found', g.found_by is not null, 'finds', g.finds,
+        'species', case when g.found_by is not null or now() >= w.p_to then g.species end,
+        'name', case when g.found_by is not null or now() >= w.p_to then (select name from fish_species where id = g.species) end,
+        'by', (select name from profiles where id = g.found_by)) from kalatund_gold g where g.day = d),
     'top', fx_kt_top(d, u, 10), 'mine', mine, 'players', part + (select count(*) from kalatund_bot_score where day = d), 'unclaimed', unclaimed,
     'boss', case when b.day is null then null else jsonb_build_object('hp', b.hp, 'max_hp', b.max_hp, 'killed_at', b.killed_at,
        'stage', case when b.killed_at is not null or b.killed1_at is not null or (b.max_hp2 is not null and fx_kt_dmg(d) >= (select max_hp from kalatund_boss where day = d)) then 2 else 1 end,

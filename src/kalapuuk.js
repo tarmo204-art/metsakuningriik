@@ -1708,8 +1708,16 @@ function ktBanner() {
   const b = d.boss, pct = b ? Math.round(b.hp / b.max_hp * 100) : 100;
   return `<div class="kt-banner" data-fa="ktGo" data-arg="kalatund">🔥 Kalatund käib · <span data-ktto="${new Date(d.end).getTime()}">${ktClock(new Date(d.end).getTime() - ktNow())}</span> · sinu punktid ${fmt(d.mine ? d.mine.pts : 0)}${b ? ` · boss ${b.killed_at ? 'alistatud!' : pct + '%'}<span class="mini"><i style="width:${b.killed_at ? 0 : pct}%"></i></span>` : ''}</div>`;
 }
+// Kuldne õnn: salajane kalaliik annab 10× punkte
+function ktGoldHtml(d) {
+  const g = d.gold;
+  if (!d.active && !(g && g.species)) return `<div class="kt-gold"><b>✨ Kuldne õnn</b><span>Igal Kalatunnil on üks salajane kala, mis annab <b>10× punkte</b>. Keegi ei tea ette, milline see on!</span></div>`;
+  if (!g || !g.found) return `<div class="kt-gold"><b>✨ Kuldne õnn</b><span>Üks salajane kalaliik annab täna <b>10× punkte</b>. Keegi pole seda veel leidnud – kas see oled sina?</span><i class="kt-gq">?</i></div>`;
+  return `<div class="kt-gold found"><b>✨ Kuldne õnn: ${esc(g.name || g.species)}</b><span>${g.by ? `Esimesena leidis ${esc(g.by)}. ` : ''}Iga ${esc((g.name || '').toLowerCase())} annab ${d.active ? 'täna' : 'sel Kalatunnil'} <b>10× punkte</b>${g.finds ? ` · püütud ${g.finds} korda` : ''}.</span>${FD.sp[g.species] ? `<canvas data-fl="${g.species}" data-r="${FD.sp[g.species].rarity}" class="kt-gfish"></canvas>` : ''}</div>`;
+}
 function ktResult(kt) {
   if (!kt) return '';
+  if (kt.gold) setTimeout(() => ktGoldFx(kt), 700);
   setTimeout(() => loadKT(true), 300);
   if (kt.killed) { setTimeout(() => toast('SINA andsid bossikalale viimase löögi! Järvekoletis on alistatud!', 'gold', 'fish'), 600); if (typeof sfx === 'function') sfx('levelup') }
   return ` Kalatund: +${fmt(kt.pts)} punkti${kt.dmg ? `, bossile −${fmt(kt.dmg)} elu` : ''}.`;
@@ -1733,6 +1741,7 @@ function tabKalatund() {
     <div class="kt-ib"><b>🏆 Parimad kalurid saavad väärilise tasu:</b><ul><li>1.–3. koht saavad suure väärtusega auhinnad.</li><li>Kõik osalejad saavad tänukingi osalemise eest.</li></ul></div>
     <div class="kt-ib"><b>🐉 Järvekoletise alistamise boonus:</b><p class="lead">Kui kalurid suudavad ühiselt järvekoletise alistada, saavad kõik sellesse panustanud mängijad lisaks:</p><ul><li>Kuldmünte.</li><li>Kogemuspunkte.</li><li>Võimaluse saada haruldane ese.</li></ul></div>
     <p class="lead kt-end">Üksi on raske, kuid kogu kuningriigiga on võimalik alistada isegi kõige võimsam järvekoletis!</p></div>
+    ${ktGoldHtml(d)}
     <div style="display:flex;align-items:baseline;gap:10px;flex-wrap:wrap"><span class="lead" style="margin:0">${d.active ? 'Lõpuni jäänud' : 'Järgmine Kalatund algab'}</span><span class="kt-clock" data-ktto="${d.active ? end : next}">${ktClock((d.active ? end : next) - ktNow())}</span></div>
     ${d.active ? `<div class="kt-stats"><div><small>Sinu punktid</small><b>${fmt(m.pts)}</b></div><div><small>Koht</small><b>${myPlace ? myPlace + '.' : '–'}</b></div><div><small>Kalu</small><b>${m.fish}</b></div><div><small>Bossikahju</small><b>${fmt(m.dmg)}</b></div></div>
       <div><button class="btn" type="button" data-fa="ktGo" data-arg="puuk">Mine püüdma!</button></div>` : ''}
@@ -1812,3 +1821,22 @@ function repairButtons(big) {
 setInterval(() => {
   document.querySelectorAll('[data-rpto]').forEach(el => { const ms = +el.dataset.rpto - Date.now(); el.textContent = ktClock(ms); if (ms <= 0 && !el.dataset.done) { el.dataset.done = 1; refreshFS().then(() => { if (!FS.rod_broken) toast('Meister Mart sai õnge korda! Võid jälle püüdma minna.', 'good', 'fish'); renderFV(true) }) } });
 }, 1000);
+
+function ktGoldFx(kt) {
+  try { FX.texts.push({ x: FX.w * .5, y: FX.h * .3, txt: '✨ KULDNE ÕNN! ×10', col: '#ffd84a', life: 3, size: 30 }) } catch (e) { }
+  try { for (let i = 0; i < 60; i++) FX.conf.push({ x: FX.w * .5 + rnd(-40, 40), y: FX.h * .35, vx: rnd(-260, 260), vy: rnd(-420, -120), r: rnd(0, 6.28), vr: rnd(-8, 8), col: ['#ffd84a', '#fff2a8', '#ffb030', '#ffffff'][i % 4], coin: i % 3 === 0 ? 1 : 0, life: rnd(1.4, 2.4) }) } catch (e) { } // kuldsed mündid ja konfetid
+  if (typeof sfx === 'function') sfx('levelup');
+  try { navigator.vibrate && navigator.vibrate([40, 40, 80]) } catch (e) { }
+  toast(kt.gold_first ? `✨ KULDNE ÕNN! Sina leidsid esimesena salajase kuldse kala – 10× punkte (+${fmt(kt.pts)})!` : `✨ Kuldne õnn! See kala andis 10× punkte (+${fmt(kt.pts)})!`, 'gold', 'fish');
+}
+document.head.insertAdjacentHTML('beforeend', `<style>
+.kt-gold{position:relative;display:grid;gap:3px;padding:11px 14px;border-radius:14px;background:linear-gradient(135deg,rgba(255,210,80,.18),rgba(120,80,10,.22));border:1px solid rgba(255,214,90,.45);box-shadow:0 0 18px rgba(255,200,60,.15) inset;overflow:hidden}
+.kt-gold b{color:#ffe08a;font-family:var(--f-head);font-size:16px}.kt-gold span{font-size:13.5px;color:#f0e6cc}.kt-gold span b{font-family:inherit;font-size:inherit;color:#ffd84a}
+.kt-gold::after{content:"";position:absolute;inset:0;background:linear-gradient(110deg,transparent 35%,rgba(255,240,180,.22) 50%,transparent 65%);background-size:250% 100%;animation:ktGoldSh 3.5s linear infinite;pointer-events:none}
+@keyframes ktGoldSh{from{background-position:120% 0}to{background-position:-120% 0}}
+.kt-gq{position:absolute;right:14px;top:50%;transform:translateY(-50%);font:900 34px/1 var(--f-display);color:#ffd84a;font-style:normal;text-shadow:0 0 14px rgba(255,200,60,.7);opacity:.85}
+.kt-gold:has(.kt-gq){padding-right:52px}
+.kt-gold.found{grid-template-columns:1fr auto;align-items:center}.kt-gold.found b,.kt-gold.found span{grid-column:1}
+.kt-gfish{grid-column:2;grid-row:1/3;width:90px;height:50px}
+@media (prefers-reduced-motion:reduce){.kt-gold::after{animation:none}}
+</style>`);
