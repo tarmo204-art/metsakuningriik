@@ -5344,6 +5344,13 @@ function paintFishCanvases(root) {
     if (cv2.dataset.unk === '1') { c.filter = 'brightness(0)'; c.globalAlpha = .85 }
     drawLook(c, w / 2, h * (.5 + oy), L, sp && sp.look, 0, 1, junk);
     c.filter = 'none'; c.globalAlpha = 1;
+    // servad sujuvalt läbipaistvaks, et kala kuma ei jätaks pildi ümber kandilist kasti
+    if (!cv2.dataset.bg) {
+      c.globalCompositeOperation = 'destination-in';
+      c.save(); c.translate(w / 2, h / 2); c.scale(1, h / w); const g = c.createRadialGradient(0, 0, 0, 0, 0, w / 2);
+      g.addColorStop(0, '#000'); g.addColorStop(.8, '#000'); g.addColorStop(1, 'rgba(0,0,0,0)'); c.fillStyle = g; c.fillRect(-w / 2, -w / 2, w, w); c.restore(); // ovaalne pehme serv
+      c.globalCompositeOperation = 'source-over';
+    }
   }, (cv, w, h) => FD.sp[cv.dataset.fl] ? ['f', cv.dataset.fl, cv.dataset.r, cv.dataset.nobg, cv.dataset.unk, cv.dataset.junk, w, h].join('|') : null);
 }
 
