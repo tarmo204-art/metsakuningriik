@@ -74,7 +74,10 @@ function diTab() {
   const today = diToday();
   let h = `<div class="fv-card"><h2>📔 Püügipäevik</h2><p class="lead">Iga püügipäeva kokkuvõte: mitu kala, suurim ja haruldaseim, uued liigid, ilm ja kohad. Siin on viimased 30 päeva, mil kala püüdsid.</p>`;
   if (!DI.d.length) return h + '<p class="lead">Päevik on veel tühi. Püüa esimene kala ja see tuleb siia kirja!</p></div>';
-  h += `<div class="di-list">${DI.d.map(d => {
+  h += `<div class="di-list">${DI.d.map(d => diCard(d, today)).join('')}</div></div>`;
+  return h;
+}
+function diCard(d, today) {
     const big = d.big && FD.sp[d.big.species], rare = d.rare && FD.sp[d.rare.species], ss = SSN[d.season] || ['', ''];
     const spots = (d.spots || []).map(x => FD.spot[x] ? FD.spot[x].name : x).join(', ');
     const note = d.n >= 50 ? 'Väga tubli püügipäev!' : d.new ? 'Kalaraamatusse tuli uusi liike.' : d.night > d.n / 2 ? 'Öine kalastaja.' : '';
@@ -82,9 +85,8 @@ function diTab() {
       <div class="di-chips"><span>🐟 ${d.n} ${d.n === 1 ? 'kala' : 'kala'}</span><span>⚖️ ${fKg(+d.kg)}</span><span>🔢 ${d.species} liiki</span>${d.new ? `<span class="new">📖 ${d.new} uut liiki</span>` : ''}${d.night ? `<span>🌙 ${d.night} öösel</span>` : ''}${d.sold ? `<span>🪙 ${d.sold} müüdud</span>` : ''}</div>
       ${rare && d.rare.rarity >= 3 && (!d.big || d.rare.species !== d.big.species) ? `<p class="di-note" style="font-style:normal">✨ Haruldaseim: <b style="color:${RAR2[d.rare.rarity][1]}">${esc(rare.name)}</b> ${fKg(+d.rare.weight)}</p>` : ''}
       ${spots ? `<p class="di-note" style="font-style:normal">📍 ${esc(spots)}</p>` : ''}${note ? `<p class="di-note">${note}</p>` : ''}</div>
-      ${big ? `<div class="di-big"><canvas data-fl="${d.big.species}" data-r="${d.big.rarity}"></canvas><div><b>🏆 ${esc(big.name)}</b><br><small>${fSize(big, +d.big.weight)}</small></div></div>` : '<div></div>'}</div>` }).join('')}</div></div>`;
-  return h;
-}
+      ${big ? `<div class="di-big"><canvas data-fl="${d.big.species}" data-r="${d.big.rarity}"></canvas><div><b>🏆 ${esc(big.name)}</b><br><small>${fSize(big, +d.big.weight)}</small></div></div>` : '<div></div>'}</div>` }
+
 // hommikune teade eilsest püügipäevast (kord päevas)
 async function diMorning() {
   let seen = ''; try { seen = localStorage.getItem('mk.diarySeen') || '' } catch (e) { }
