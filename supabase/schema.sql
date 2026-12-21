@@ -2043,6 +2043,24 @@ alter table public.fisher_drone enable row level security;
 
 -- ---------------------------------------------------------------------
 -- ---------------------------------------------------------------------
+-- 3z-haldus. Mängu omaniku haldus: sündmuste ajakava muutmine, teated kõigile, kingitused kõigile
+--   Omanik lisatakse nii (oma e-postiga):  insert into public.app_admins(user_id) select id from auth.users where email = 'sinu@email.ee' on conflict do nothing;
+-- ---------------------------------------------------------------------
+create table if not exists public.app_admins (user_id uuid primary key references auth.users(id) on delete cascade, at timestamptz not null default now());
+create table if not exists public.wev_override (slot bigint primary key, kind text not null, off int not null default 0, spot text, by uuid, at timestamptz not null default now());
+create table if not exists public.game_notice (id bigserial primary key, title text not null, body text not null default '', kind text not null default 'info',
+  starts_at timestamptz not null default now(), ends_at timestamptz, created_at timestamptz not null default now());
+create table if not exists public.game_gift (id bigserial primary key, title text not null, msg text not null default '', gold int not null default 0,
+  baits jsonb not null default '{}', res jsonb not null default '{}', starts_at timestamptz not null default now(), ends_at timestamptz, created_at timestamptz not null default now());
+create table if not exists public.game_gift_claim (gift_id bigint not null references public.game_gift(id) on delete cascade, user_id uuid not null references auth.users(id) on delete cascade,
+  at timestamptz not null default now(), primary key (gift_id, user_id));
+alter table public.app_admins enable row level security; revoke all on public.app_admins from anon, authenticated;
+alter table public.wev_override enable row level security; revoke all on public.wev_override from anon, authenticated;
+alter table public.game_notice enable row level security; revoke all on public.game_notice from anon, authenticated;
+alter table public.game_gift enable row level security; revoke all on public.game_gift from anon, authenticated;
+alter table public.game_gift_claim enable row level security; revoke all on public.game_gift_claim from anon, authenticated;
+
+-- ---------------------------------------------------------------------
 -- 3z-log. Kaluri tegevuste logi (päeviku „Tegevused“ ajajoon)
 -- ---------------------------------------------------------------------
 create table if not exists public.fisher_log (id bigserial primary key, user_id uuid not null references auth.users(id) on delete cascade,
@@ -5639,38 +5657,49 @@ end $$;
 --   udu:  2 min (ilm = udu, udukalad)
 --   parv: 90 s ühes püügikohas (näkkab 2× kiiremini)
 -- ---------------------------------------------------------------------
-create or replace function public.fx_wev_slot(n bigint) returns jsonb language plpgsql immutable as $$
+create or replace function public.fx_wev_slot(n bigint) returns jsonb language plpgsql stable as $$
 declare h int := abs(hashtext('wev' || n::text)) % 100; o int := 240 + abs(hashtext('wevo' || n::text)) % 1200;
-  t0 timestamptz := to_timestamp(n * 1800); k text; sp text;
+  t0 timestamptz := to_timestamp(n * 1800); k text; sp text; ov public.wev_override;
 begin
-  k := case when h < 20 then 'torm' when h < 38 then 'udu' when h < 68 then 'parv' when h < 72 then 'valitseja' when h < 76 then 'onn' else null end;
-  if k is null then return null; end if;
+  -- omaniku muudatus sellele 30-min plokile (kind = 'none' → sündmust pole)
+  select * into ov from public.wev_override where slot = n;
+  if ov.slot is not null then
+    if ov.kind = 'none' then return null; end if;
+    k := ov.kind; o := ov.off; sp := coalesce(ov.spot, 'metsajarv');
+  else
+    k := case when h < 20 then 'torm' when h < 38 then 'udu' when h < 68 then 'parv' when h < 72 then 'valitseja' when h < 76 then 'onn' else null end;
+    if k is null then return null; end if;
+    if k = 'onn' then o := 120 + o % 900; end if;
+    -- kui suur ilm on niigi torm/udu, siis sama sündmust ei korrata – tuleb kalaparv
+    if (k = 'torm' and public.fx_weather_at(t0) = 'torm') or (k = 'udu' and public.fx_weather_at(t0) = 'udu') then k := 'parv'; end if;
+    sp := (array['metsajarv','jogi','kuninglik','meri','saarestik','metsajarv'])[1 + abs(hashtext('wevs' || n::text)) % 6];
+  end if;
   -- Õnnetund (umbes 2 korda ööpäevas): 2 min ette teada, siis 10 min kõigil 3× õnn ja 2× suuremad kalad (iga mängija oma varustuse järgi)
   if k = 'onn' then
-    o := 120 + o % 900;
     return jsonb_build_object('id', 'onn-' || n, 'kind', 'onn', 'warn', t0 + make_interval(secs => o), 'start', t0 + make_interval(secs => o + 120), 'end', t0 + make_interval(secs => o + 720));
   end if;
   -- Sügavuste Valitseja ärkab (harva, umbes 2 korda ööpäevas): 2 min vesi tumeneb, siis 4 min võib ta näkata igas püügikohas
   if k = 'valitseja' then
     return jsonb_build_object('id', 'valitseja-' || n, 'kind', 'valitseja', 'warn', t0 + make_interval(secs => o), 'start', t0 + make_interval(secs => o + 120), 'end', t0 + make_interval(secs => o + 360));
   end if;
-  -- kui suur ilm on niigi torm/udu, siis sama sündmust ei korrata – tuleb kalaparv
-  if (k = 'torm' and public.fx_weather_at(t0) = 'torm') or (k = 'udu' and public.fx_weather_at(t0) = 'udu') then k := 'parv'; end if;
   if k = 'torm' then
     return jsonb_build_object('id', 'torm-' || n, 'kind', 'torm', 'warn', t0 + make_interval(secs => o), 'start', t0 + make_interval(secs => o + 120), 'end', t0 + make_interval(secs => o + 300));
   elsif k = 'udu' then
     return jsonb_build_object('id', 'udu-' || n, 'kind', 'udu', 'warn', t0 + make_interval(secs => o), 'start', t0 + make_interval(secs => o), 'end', t0 + make_interval(secs => o + 120));
   end if;
-  sp := (array['metsajarv','jogi','kuninglik','meri','saarestik','metsajarv'])[1 + abs(hashtext('wevs' || n::text)) % 6];
   return jsonb_build_object('id', 'parv-' || n, 'kind', 'parv', 'spot', sp, 'warn', t0 + make_interval(secs => o), 'start', t0 + make_interval(secs => o), 'end', t0 + make_interval(secs => o + 90));
 end $$;
 -- sündmus, mis antud hetkel käib (hoiatus või tegelik osa), või null
 create or replace function public.fx_wev(ts timestamptz default now()) returns jsonb language plpgsql stable as $$
-declare e jsonb := public.fx_wev_slot(floor(extract(epoch from ts) / 1800)::bigint);
+declare n bigint := floor(extract(epoch from ts) / 1800)::bigint; e jsonb; i int;
 begin
-  if e is not null and ts >= (e ->> 'warn')::timestamptz and ts < (e ->> 'end')::timestamptz then
-    return e || jsonb_build_object('phase', case when ts < (e ->> 'start')::timestamptz then 'warn' else 'on' end);
-  end if;
+  -- vaatab ka eelmist plokki: pikem sündmus (nt Õnnetund) võib ulatuda üle 30-min piiri
+  for i in 0..1 loop
+    e := public.fx_wev_slot(n - i);
+    if e is not null and ts >= (e ->> 'warn')::timestamptz and ts < (e ->> 'end')::timestamptz then
+      return e || jsonb_build_object('phase', case when ts < (e ->> 'start')::timestamptz then 'warn' else 'on' end);
+    end if;
+  end loop;
   return null;
 end $$;
 -- sündmused ajavahemikus (tulemas)
@@ -8252,6 +8281,90 @@ end $$;
 
 -- ---------------------------------------------------------------------
 -- ---------------------------------------------------------------------
+-- 6z-haldus. Omaniku haldus ja kõigile nähtavad teated / kingitused
+-- ---------------------------------------------------------------------
+create or replace function public.fx_is_admin(u uuid) returns boolean language sql stable as $$ select exists(select 1 from public.app_admins where user_id = u) $$;
+create or replace function public.fx_admin() returns uuid language plpgsql stable as $$
+declare u uuid := fx_uid(); begin if not fx_is_admin(u) then raise exception 'See on ainult mängu omanikule'; end if; return u; end $$;
+create or replace function public.admin_state() returns jsonb language plpgsql security definer set search_path = public as $$
+declare u uuid := fx_admin(); n0 bigint := floor(extract(epoch from now()) / 1800)::bigint; n bigint; e jsonb; ev jsonb := '[]'; ov wev_override;
+begin
+  for n in n0 .. n0 + 96 loop -- järgmised 48 tundi
+    e := fx_wev_slot(n); select * into ov from wev_override where slot = n;
+    if e is not null or ov.slot is not null then
+      ev := ev || jsonb_build_array(coalesce(e, jsonb_build_object('kind', 'none', 'warn', to_timestamp(n * 1800), 'start', to_timestamp(n * 1800), 'end', to_timestamp(n * 1800 + 1800)))
+        || jsonb_build_object('slot', n, 'custom', ov.slot is not null));
+    end if;
+  end loop;
+  return jsonb_build_object('now', now(), 'events', ev,
+    'notices', (select coalesce(jsonb_agg(to_jsonb(x) order by x.id desc), '[]') from (select * from game_notice order by id desc limit 20) x),
+    'gifts', (select coalesce(jsonb_agg(to_jsonb(x) || jsonb_build_object('claims', (select count(*) from game_gift_claim c where c.gift_id = x.id)) order by x.id desc), '[]') from (select * from game_gift order by id desc limit 20) x),
+    'players', (select count(*) from fishers), 'active', (select count(distinct user_id) from fish_catches where caught_at > now() - interval '7 days'));
+end $$;
+-- sündmus: p_kind 'none' = eemalda, 'auto' = tagasi automaatseks, muidu torm / udu / parv / valitseja / onn alates p_start
+create or replace function public.admin_event_set(p_slot bigint, p_kind text, p_start timestamptz default null, p_spot text default null) returns jsonb language plpgsql security definer set search_path = public as $$
+declare u uuid := fx_admin(); n bigint := p_slot; wl int; off int;
+begin
+  if p_kind = 'auto' then delete from wev_override where slot = n; return admin_state(); end if;
+  if p_kind = 'none' then insert into wev_override(slot, kind, by) values (n, 'none', u) on conflict (slot) do update set kind = 'none', by = u, at = now(); return admin_state(); end if;
+  if p_kind not in ('torm', 'udu', 'parv', 'valitseja', 'onn') then raise exception 'Tundmatu sündmus'; end if;
+  if p_start is null then raise exception 'Vali algusaeg'; end if;
+  if p_start < now() then raise exception 'Algusaeg peab olema tulevikus'; end if;
+  wl := case when p_kind in ('torm', 'valitseja', 'onn') then 120 else 0 end; -- hoiatus enne algust
+  n := floor((extract(epoch from p_start) - wl) / 1800)::bigint; off := round(extract(epoch from p_start) - wl - n * 1800)::int;
+  insert into wev_override(slot, kind, off, spot, by) values (n, p_kind, off, p_spot, u)
+    on conflict (slot) do update set kind = excluded.kind, off = excluded.off, spot = excluded.spot, by = u, at = now();
+  return admin_state();
+end $$;
+create or replace function public.admin_notice_add(p_title text, p_body text, p_kind text default 'info', p_hours int default 24) returns jsonb language plpgsql security definer set search_path = public as $$
+declare u uuid := fx_admin();
+begin
+  if coalesce(trim(p_title), '') = '' then raise exception 'Teatel peab olema pealkiri'; end if;
+  insert into game_notice(title, body, kind, ends_at) values (left(trim(p_title), 80), left(coalesce(p_body, ''), 600), coalesce(nullif(p_kind, ''), 'info'),
+    case when coalesce(p_hours, 0) > 0 then now() + make_interval(hours => least(p_hours, 24 * 60)) end);
+  return admin_state();
+end $$;
+create or replace function public.admin_notice_del(p_id bigint) returns jsonb language plpgsql security definer set search_path = public as $$
+declare u uuid := fx_admin(); begin delete from game_notice where id = p_id; return admin_state(); end $$;
+create or replace function public.admin_gift_add(p_title text, p_msg text, p_gold int, p_baits jsonb, p_res jsonb, p_hours int default 72) returns jsonb language plpgsql security definer set search_path = public as $$
+declare u uuid := fx_admin(); k text;
+begin
+  if coalesce(trim(p_title), '') = '' then raise exception 'Kingitusel peab olema pealkiri'; end if;
+  if coalesce(p_gold, 0) < 0 or coalesce(p_gold, 0) > 1000000 then raise exception 'Kulla kogus peab olema 0 … 1 000 000'; end if;
+  for k in select jsonb_object_keys(coalesce(p_baits, '{}')) loop if not exists(select 1 from fish_baits where id = k) then raise exception 'Tundmatu sööt %', k; end if; end loop;
+  insert into game_gift(title, msg, gold, baits, res, ends_at) values (left(trim(p_title), 80), left(coalesce(p_msg, ''), 400), coalesce(p_gold, 0), coalesce(p_baits, '{}'), coalesce(p_res, '{}'),
+    case when coalesce(p_hours, 0) > 0 then now() + make_interval(hours => least(p_hours, 24 * 60)) end);
+  return admin_state();
+end $$;
+create or replace function public.admin_gift_del(p_id bigint) returns jsonb language plpgsql security definer set search_path = public as $$
+declare u uuid := fx_admin(); begin delete from game_gift where id = p_id; return admin_state(); end $$;
+-- kõigile: kehtivad teated ja kätte saamata kingitused
+create or replace function public.game_news() returns jsonb language plpgsql security definer set search_path = public as $$
+declare u uuid := fx_uid();
+begin
+  return jsonb_build_object('admin', fx_is_admin(u),
+    'notices', (select coalesce(jsonb_agg(jsonb_build_object('id', id, 'title', title, 'body', body, 'kind', kind, 'at', starts_at, 'until', ends_at) order by id desc), '[]')
+      from game_notice where starts_at <= now() and (ends_at is null or ends_at > now())),
+    'gifts', (select coalesce(jsonb_agg(jsonb_build_object('id', g.id, 'title', g.title, 'msg', g.msg, 'gold', g.gold, 'baits', g.baits, 'res', g.res, 'until', g.ends_at) order by g.id), '[]')
+      from game_gift g where g.starts_at <= now() and (g.ends_at is null or g.ends_at > now()) and not exists (select 1 from game_gift_claim c where c.gift_id = g.id and c.user_id = u)));
+end $$;
+create or replace function public.gift_claim(p_id bigint) returns jsonb language plpgsql security definer set search_path = public as $$
+declare u uuid := fx_uid(); g game_gift; k text;
+begin
+  perform fx_fisher(u);
+  select * into g from game_gift where id = p_id and starts_at <= now() and (ends_at is null or ends_at > now());
+  if g.id is null then raise exception 'Seda kingitust enam pole'; end if;
+  insert into game_gift_claim(gift_id, user_id) values (g.id, u) on conflict do nothing;
+  if not found then raise exception 'Oled selle kingituse juba kätte saanud'; end if;
+  if g.gold > 0 then update fishers set gold = gold + g.gold where user_id = u; end if;
+  for k in select jsonb_object_keys(g.baits) loop
+    update fishers set baits = jsonb_set(baits, array[k], to_jsonb(coalesce((baits ->> k)::int, 0) + (g.baits ->> k)::int)) where user_id = u;
+  end loop;
+  if g.res <> '{}'::jsonb then perform fx_inbox(u, g.res, g.title); end if;
+  return game_news() || jsonb_build_object('claimed', to_jsonb(g));
+end $$;
+
+-- ---------------------------------------------------------------------
 -- 6z-päevik. Kalapüügi päevik: üksikute kalade ajalugu ja tegevuste ajajoon
 -- ---------------------------------------------------------------------
 -- Minu saak: iga püütud kala (uusimad enne), filtrid liigi / koha / harulduse järgi, lehekaupa (p_before = viimase id)
@@ -8307,7 +8420,7 @@ do $$ declare r record; begin
               'gear_state','gear_buy','license_buy','trap_set','trap_lift','trap_collect',
               'wear_state','clothes_buy','clothes_wear','clothes_auto','clothes_autoset','clothes_color',
               'event_state','event_quest_claim','event_prize_claim','journey_advance','duel_ping','duel_invite','duel_answer',
-              'weather_state', 'duel_invite_bot', 'presence_ping', 'journey_swap', 'cabin_state', 'cabin_build', 'cabin_rush', 'cabin_upgrade', 'cabin_saun', 'proc_daily_claim', 'skills_state', 'skill_up', 'skills_reset', 'drone_state', 'drone_buy', 'drone_send', 'drone_recall', 'drone_collect', 'drone_charge', 'drone_part_up', 'drone_auto_buy', 'fish_log', 'fish_activity', 'fish_diary', 'fish_stats', 'kingdom_news_older', 'license_state', 'license_buy2', 'away_digest', 'cabin_repair', 'proc_state', 'proc_start', 'proc_finish', 'proc_cancel', 'proc_upgrade', 'proc_sell', 'proc_order', 'proc_quest', 'proc_feed', 'biz_state', 'biz_accept', 'biz_decline', 'biz_deliver', 'biz_offer', 'smoke_state', 'smoke_start', 'smoke_take', 'smoke_upgrade', 'smoke_buy', 'smoke_sell', 'fleet_state', 'fleet_buy', 'fleet_upgrade', 'fleet_repair', 'fleet_crew', 'fleet_send', 'fleet_collect', 'bots_world', 'bot_gift_send', 'bot_aquarium_like')) loop
+              'weather_state', 'duel_invite_bot', 'presence_ping', 'journey_swap', 'cabin_state', 'cabin_build', 'cabin_rush', 'cabin_upgrade', 'cabin_saun', 'proc_daily_claim', 'skills_state', 'skill_up', 'skills_reset', 'drone_state', 'drone_buy', 'drone_send', 'drone_recall', 'drone_collect', 'drone_charge', 'drone_part_up', 'drone_auto_buy', 'fish_log', 'fish_activity', 'admin_state', 'admin_event_set', 'admin_notice_add', 'admin_notice_del', 'admin_gift_add', 'admin_gift_del', 'game_news', 'gift_claim', 'fish_diary', 'fish_stats', 'kingdom_news_older', 'license_state', 'license_buy2', 'away_digest', 'cabin_repair', 'proc_state', 'proc_start', 'proc_finish', 'proc_cancel', 'proc_upgrade', 'proc_sell', 'proc_order', 'proc_quest', 'proc_feed', 'biz_state', 'biz_accept', 'biz_decline', 'biz_deliver', 'biz_offer', 'smoke_state', 'smoke_start', 'smoke_take', 'smoke_upgrade', 'smoke_buy', 'smoke_sell', 'fleet_state', 'fleet_buy', 'fleet_upgrade', 'fleet_repair', 'fleet_crew', 'fleet_send', 'fleet_collect', 'bots_world', 'bot_gift_send', 'bot_aquarium_like')) loop
     execute format('revoke all on function %s from public, anon', r.sig);
     if r.proname like 'fx\_%' then
       execute format('revoke all on function %s from authenticated', r.sig);
