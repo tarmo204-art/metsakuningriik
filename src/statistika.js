@@ -129,18 +129,27 @@ function ksTab() {
   h += `<section class="ks-sec"><div class="ks-sh">${ksI('rod')}<h3>Kaluri tegevused</h3></div><div class="ks-grid">${act.map(([ic, v, l]) => `<div class="ks-tile"><span class="ic">${ksI(ic)}</span><b>${ksN(v)}</b><small>${l}</small></div>`).join('')}</div></section>`;
   // 3. rekordid
   const R = d.records || {}, fishRec = (o, extra) => o ? { v: `${esc(ksSp(o.species))} · ${fKg(+o.weight)}`, sub: extra, sp: o.species, r: o.rarity } : null;
+  const dd = v => v ? new Date(String(v).length <= 10 ? v + 'T12:00:00' : v).toLocaleDateString('et-EE', { day: 'numeric', month: 'long', year: 'numeric' }) : '';
+  const hh = v => { if (!v) return ''; const d = new Date(v); return `${d.toLocaleDateString('et-EE', { day: 'numeric', month: 'long' })} kell ${d.getHours()}–${d.getHours() + 1}` };
+  const spotN = id => FD.spot[id] ? FD.spot[id].name : '';
+  // isiklikud rekordid – kõigepealt kümme peamist (soovitud järjekorras), siis muud
   const recs = [
-    ['weight', 'Suurim püütud kala', R.big ? fishRec(R.big, FD.spot[R.big.spot] ? FD.spot[R.big.spot].name : '') : null],
+    ['weight', 'Kõige raskem kala', R.big ? fishRec(R.big, spotN(R.big.spot)) : null],
+    ['ruler', 'Kõige pikem kala', R.long ? { v: `${esc(ksSp(R.long.species))} · ${fLenTxt(+R.long.len)}`, sub: `${fKg(+R.long.weight)}${R.long.age != null ? ' · ' + fAgeTxt(+R.long.age) : ''}`, sp: R.long.species, r: R.long.rarity } : null],
+    ['fish', 'Kõige väiksem kala', R.small ? fishRec(R.small, [spotN(R.small.spot), dd(R.small.at)].filter(Boolean).join(' · ')) : null],
+    ['age', 'Kõige vanem kala', R.old ? { v: `${esc(ksSp(R.old.species))} · ${fAgeTxt(+R.old.age)}`, sub: `${fKg(+R.old.weight)}${R.old.len ? ' · ' + fLenTxt(+R.old.len) : ''}${FD.spot[R.old.spot] ? ' · ' + FD.spot[R.old.spot].name : ''}`, sp: R.old.species, r: R.old.rarity } : null],
+    ['crown', 'Kõige haruldasem kala', R.rare ? fishRec(R.rare, RAR2[R.rare.rarity][0]) : null],
     ['coin', 'Kõige väärtuslikum kala', R.value ? fishRec(R.value, `tavahind ${fmt(R.value.v)} kulda`) : null],
+    ['gem', 'Kõige suurem mutatsiooniga kala', R.mut ? { v: `${esc(R.mut.name || R.mut.species)} · ${fKg(+R.mut.weight)}`, sub: `geneetikalaborist${R.mut.at ? ' · ' + dd(R.mut.at) : ''}` } : null],
+    ['watch', 'Kõige rohkem kalu ühe tunniga', R.hour ? { v: `${fmt(R.hour.n)} kala`, sub: hh(R.hour.at) } : null],
+    ['stats', 'Kõige rohkem kalu ühe päevaga', R.day ? { v: `${fmt(R.day.n)} kala`, sub: dd(R.day.day) } : null],
+    ['book', 'Kõige rohkem liike ühe päevaga', R.dayspec ? { v: `${fmt(R.dayspec.n)} eri liiki`, sub: dd(R.dayspec.day) } : null],
     ['flame', 'Pikim püügiseeria', R.streak ? { v: `${R.streak} päeva järjest`, sub: 'järjestikused päevad, mil püüdsid kala' } : null],
     ['star', 'Kõige rohkem punkte andnud kala', R.pts ? fishRec(R.pts, `${R.pts.p} punkti oma liigi suuruse järgi`) : null],
-    ['deep', 'Kõige sügavamast veest', R.deep ? fishRec(R.deep, FD.spot[R.deep.spot] ? FD.spot[R.deep.spot].name : '') : null],
+    ['deep', 'Kõige sügavamast veest', R.deep ? fishRec(R.deep, spotN(R.deep.spot)) : null],
     ['watch', 'Kiireim tabamine', R.fast != null ? { v: `${String(R.fast).replace('.', ',')} s`, sub: 'näkkamisest haakimiseni' } : null],
-    ['trophy', 'Suurim võistluse punktisumma', R.comp ? { v: `${fmt(R.comp)} punkti`, sub: 'ühe Kalatunni jooksul' } : null],
-    ['crown', 'Kõige haruldasem püütud kala', R.rare ? fishRec(R.rare, RAR2[R.rare.rarity][0]) : null],
-    ['age', 'Vanim püütud kala', R.old ? { v: `${esc(ksSp(R.old.species))} · ${fAgeTxt(+R.old.age)}`, sub: `${fKg(+R.old.weight)}${R.old.len ? ' · ' + fLenTxt(+R.old.len) : ''}${FD.spot[R.old.spot] ? ' · ' + FD.spot[R.old.spot].name : ''}`, sp: R.old.species, r: R.old.rarity } : null],
-    ['leaf', 'Vanim oma liigi kohta', R.oldrel ? { v: `${esc(ksSp(R.oldrel.species))} · ${fAgeTxt(+R.oldrel.age)}`, sub: `liigi tavaline eluiga ~${fmt(R.oldrel.max_age)} a – sinu kala on ${Math.round(R.oldrel.age / R.oldrel.max_age * 100)}% sellest`, sp: R.oldrel.species, r: R.oldrel.rarity } : null],
-    ['ruler', 'Pikim püütud kala', R.long ? { v: `${esc(ksSp(R.long.species))} · ${fLenTxt(+R.long.len)}`, sub: `${fKg(+R.long.weight)}${R.long.age != null ? ' · ' + fAgeTxt(+R.long.age) : ''}`, sp: R.long.species, r: R.long.rarity } : null]
+    ['trophy', 'Suurim Kalatunni punktisumma', R.comp ? { v: `${fmt(R.comp)} punkti`, sub: 'ühe Kalatunni jooksul' } : null],
+    ['leaf', 'Vanim oma liigi kohta', R.oldrel ? { v: `${esc(ksSp(R.oldrel.species))} · ${fAgeTxt(+R.oldrel.age)}`, sub: `liigi tavaline eluiga ~${fmt(R.oldrel.max_age)} a – sinu kala on ${Math.round(R.oldrel.age / R.oldrel.max_age * 100)}% sellest`, sp: R.oldrel.species, r: R.oldrel.rarity } : null]
   ];
   h += `<section class="ks-sec"><div class="ks-sh">${ksI('star')}<h3>Isiklikud rekordid</h3></div><div class="ks-recs">${recs.map(([ic, l, o]) => `<div class="ks-rec ${o ? '' : 'none'}"><span class="ic">${ksI(ic)}</span><div><small>${l}</small><b>${o ? o.v : KS_NONE}</b>${o && o.sub ? `<em>${esc(o.sub)}</em>` : ''}</div>${o && o.sp ? `<canvas data-fl="${o.sp}" data-r="${o.r}" data-nobg="1"></canvas>` : '<span></span>'}</div>`).join('')}</div></section>`;
   const OF = R.oldfish || { n: 0, list: [] };

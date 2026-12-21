@@ -6779,6 +6779,20 @@ begin
   if streak > 0 then rec := rec || jsonb_build_object('streak', streak); end if;
   select max(pts) into fast from kalatund_score where user_id = u;
   if fast is not null and fast > 0 then rec := rec || jsonb_build_object('comp', fast); end if;
+  -- väikseim kala
+  select species, weight, rarity, caught_at, spot into x from fish_catches where user_id = u and not bought and weight > 0 order by weight asc limit 1;
+  if x.species is not null then rec := rec || jsonb_build_object('small', jsonb_build_object('species', x.species, 'weight', x.weight, 'rarity', x.rarity, 'at', x.caught_at, 'spot', x.spot)); end if;
+  -- suurim mutatsiooniga kala (geneetikalaborist)
+  select l.species, l.weight, l.rarity, l.length_cm, l.created_at, ls.name into x from lab_fish l left join lab_species ls on ls.id = l.species
+    where l.user_id = u and coalesce((l.genes ->> 'mutated')::boolean, false) order by l.weight desc limit 1;
+  if x.species is not null then rec := rec || jsonb_build_object('mut', jsonb_build_object('species', x.species, 'name', x.name, 'weight', x.weight, 'rarity', x.rarity, 'len', x.length_cm, 'at', x.created_at)); end if;
+  -- kõige rohkem kalu ühe tunniga / ühe päevaga, kõige rohkem liike ühe päevaga
+  select date_trunc('hour', caught_at at time zone 'Europe/Tallinn') h, count(*) n into x from fish_catches where user_id = u and not bought group by 1 order by 2 desc, 1 desc limit 1;
+  if x.n is not null then rec := rec || jsonb_build_object('hour', jsonb_build_object('n', x.n, 'at', x.h)); end if;
+  select (caught_at at time zone 'Europe/Tallinn')::date d, count(*) n into x from fish_catches where user_id = u and not bought group by 1 order by 2 desc, 1 desc limit 1;
+  if x.n is not null then rec := rec || jsonb_build_object('day', jsonb_build_object('n', x.n, 'day', x.d)); end if;
+  select (caught_at at time zone 'Europe/Tallinn')::date d, count(distinct species) n into x from fish_catches where user_id = u and not bought group by 1 order by 2 desc, 1 desc limit 1;
+  if x.n is not null then rec := rec || jsonb_build_object('dayspec', jsonb_build_object('n', x.n, 'day', x.d)); end if;
   -- bossid (Kalatunni järvekoletis)
   select jsonb_build_object(
     'killed', count(*) filter (where b.killed_at is not null and k.dmg > 0), 'dmg', coalesce(sum(k.dmg), 0), 'best', coalesce(max(k.dmg), 0), 'joined', count(*),
