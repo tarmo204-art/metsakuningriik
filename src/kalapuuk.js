@@ -274,7 +274,8 @@ function drawLook(c, x, y, L, look, t = 0, dir = 1, junk) {
   c.save(); c.translate(x, y); c.scale(dir, 1);
   if (junk) { drawJunk(c, L * 1.15, junk, t); c.restore(); return }
   look = look || {};
-  drawFishReal(c, L, look, t, look._id);
+  const F = typeof fishImgFor === 'function' ? fishImgFor(look) : null; // päris pilt, kui liigil see on
+  if (F) drawFishImg(c, L, F, t, FISH_FLAT || !t); else drawFishReal(c, L, look, t, look._id);
   c.restore();
 }
 /* ---------- Realistlikud kalad ---------- */
