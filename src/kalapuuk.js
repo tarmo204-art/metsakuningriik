@@ -1067,6 +1067,7 @@ function sceneLoop(ts) {
   const w = sceneCv.clientWidth || 600, hgt = w < 600 ? Math.round(Math.min(470, Math.max(300, w * 1.02))) : Math.round(Math.min(400, Math.max(280, w * .44))), d = Math.min(2, devicePixelRatio || 1);
   if (sceneCv.width !== Math.round(w * d) || sceneCv.height !== Math.round(hgt * d)) { sceneCv.width = Math.round(w * d); sceneCv.height = Math.round(hgt * d); sceneCv.style.height = hgt + 'px' }
   const c = sceneCv.getContext('2d'); c.setTransform(d, 0, 0, d, 0, 0);
+  c.filter = 'none'; c.globalAlpha = 1; c.globalCompositeOperation = 'source-over'; // kaitse: eelmise kaadri pooleli jäänud seaded ei jää pildile
   if (FX.shake > 0) { FX.shake -= dt; const k = FX.shake * 14; c.translate(rnd(-k, k), rnd(-k, k)) }
   const [shore, wTop, wBot] = SCN[FV.spot] || SCN.metsajarv, night = FS && FS.is_night, h = hgt;
   drawBackdrop(c, w, h, t, night, d, wTop, wBot);
