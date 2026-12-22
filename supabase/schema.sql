@@ -2048,7 +2048,10 @@ alter table public.fisher_drone enable row level security;
 -- ---------------------------------------------------------------------
 create table if not exists public.app_admins (user_id uuid primary key references auth.users(id) on delete cascade, at timestamptz not null default now());
 create table if not exists public.wev_override (slot bigint primary key, kind text not null, off int not null default 0, spot text, by uuid, at timestamptz not null default now());
-alter table public.wev_override add column if not exists dur int; -- omaniku valitud kestus sekundites (null = tavaline)
+alter table public.wev_override add column if not exists dur int;
+-- teade / kingitus ühele mängijale (null = kõigile)
+alter table public.game_notice add column if not exists target uuid references auth.users(id) on delete cascade;
+alter table public.game_gift add column if not exists target uuid references auth.users(id) on delete cascade; -- omaniku valitud kestus sekundites (null = tavaline)
 create table if not exists public.game_notice (id bigserial primary key, title text not null, body text not null default '', kind text not null default 'info',
   starts_at timestamptz not null default now(), ends_at timestamptz, created_at timestamptz not null default now());
 create table if not exists public.game_gift (id bigserial primary key, title text not null, msg text not null default '', gold int not null default 0,
@@ -8293,8 +8296,8 @@ begin
     end if;
   end loop;
   return jsonb_build_object('now', now(), 'events', ev,
-    'notices', (select coalesce(jsonb_agg(to_jsonb(x) order by x.id desc), '[]') from (select * from game_notice order by id desc limit 20) x),
-    'gifts', (select coalesce(jsonb_agg(to_jsonb(x) || jsonb_build_object('claims', (select count(*) from game_gift_claim c where c.gift_id = x.id)) order by x.id desc), '[]') from (select * from game_gift order by id desc limit 20) x),
+    'notices', (select coalesce(jsonb_agg(to_jsonb(x) || jsonb_build_object('who', (select name from profiles where id = x.target)) order by x.id desc), '[]') from (select * from game_notice order by id desc limit 30) x),
+    'gifts', (select coalesce(jsonb_agg(to_jsonb(x) || jsonb_build_object('claims', (select count(*) from game_gift_claim c where c.gift_id = x.id), 'who', (select name from profiles where id = x.target)) order by x.id desc), '[]') from (select * from game_gift order by id desc limit 30) x),
     'players', (select count(*) from fishers), 'active', (select count(distinct user_id) from fish_catches where caught_at > now() - interval '7 days'));
 end $$;
 -- sündmus: p_kind 'none' = eemalda, 'auto' = tagasi automaatseks, muidu torm / udu / parv / valitseja / onn alates p_start
@@ -8319,26 +8322,39 @@ begin
   return admin_state();
 end $$;
 drop function if exists public.admin_notice_add(text, text, text, int);
-create or replace function public.admin_notice_add(p_title text, p_body text, p_kind text default 'info', p_hours int default 24, p_start timestamptz default null) returns jsonb language plpgsql security definer set search_path = public as $$
+drop function if exists public.admin_notice_add(text, text, text, int, timestamptz);
+create or replace function public.admin_notice_add(p_title text, p_body text, p_kind text default 'info', p_hours int default 24, p_start timestamptz default null, p_target uuid default null) returns jsonb language plpgsql security definer set search_path = public as $$
 declare u uuid := fx_admin(); st timestamptz := greatest(now(), coalesce(p_start, now()));
 begin
   if coalesce(trim(p_title), '') = '' then raise exception 'Teatel peab olema pealkiri'; end if;
-  insert into game_notice(title, body, kind, starts_at, ends_at) values (left(trim(p_title), 80), left(coalesce(p_body, ''), 600), coalesce(nullif(p_kind, ''), 'info'), st,
+  if p_target is not null and not exists (select 1 from profiles where id = p_target) then raise exception 'Sellist mängijat ei leitud'; end if;
+  insert into game_notice(title, body, kind, starts_at, target, ends_at) values (left(trim(p_title), 80), left(coalesce(p_body, ''), 600), coalesce(nullif(p_kind, ''), 'info'), st, p_target,
     case when coalesce(p_hours, 0) > 0 then st + make_interval(hours => least(p_hours, 24 * 60)) end);
   return admin_state();
 end $$;
 create or replace function public.admin_notice_del(p_id bigint) returns jsonb language plpgsql security definer set search_path = public as $$
 declare u uuid := fx_admin(); begin delete from game_notice where id = p_id; return admin_state(); end $$;
 drop function if exists public.admin_gift_add(text, text, int, jsonb, jsonb, int);
-create or replace function public.admin_gift_add(p_title text, p_msg text, p_gold int, p_baits jsonb, p_res jsonb, p_hours int default 72, p_start timestamptz default null) returns jsonb language plpgsql security definer set search_path = public as $$
+drop function if exists public.admin_gift_add(text, text, int, jsonb, jsonb, int, timestamptz);
+create or replace function public.admin_gift_add(p_title text, p_msg text, p_gold int, p_baits jsonb, p_res jsonb, p_hours int default 72, p_start timestamptz default null, p_target uuid default null) returns jsonb language plpgsql security definer set search_path = public as $$
 declare u uuid := fx_admin(); k text; st timestamptz := greatest(now(), coalesce(p_start, now()));
 begin
   if coalesce(trim(p_title), '') = '' then raise exception 'Kingitusel peab olema pealkiri'; end if;
   if coalesce(p_gold, 0) < 0 or coalesce(p_gold, 0) > 1000000 then raise exception 'Kulla kogus peab olema 0 … 1 000 000'; end if;
   for k in select jsonb_object_keys(coalesce(p_baits, '{}')) loop if not exists(select 1 from fish_baits where id = k) then raise exception 'Tundmatu sööt %', k; end if; end loop;
-  insert into game_gift(title, msg, gold, baits, res, starts_at, ends_at) values (left(trim(p_title), 80), left(coalesce(p_msg, ''), 400), coalesce(p_gold, 0), coalesce(p_baits, '{}'), coalesce(p_res, '{}'), st,
+  if p_target is not null and not exists (select 1 from profiles where id = p_target) then raise exception 'Sellist mängijat ei leitud'; end if;
+  insert into game_gift(title, msg, gold, baits, res, starts_at, target, ends_at) values (left(trim(p_title), 80), left(coalesce(p_msg, ''), 400), coalesce(p_gold, 0), coalesce(p_baits, '{}'), coalesce(p_res, '{}'), st, p_target,
     case when coalesce(p_hours, 0) > 0 then st + make_interval(hours => least(p_hours, 24 * 60)) end);
   return admin_state();
+end $$;
+create or replace function public.admin_players(p_q text default '') returns jsonb language plpgsql security definer set search_path = public as $$
+declare u uuid := fx_admin();
+begin
+  return (select coalesce(jsonb_agg(x), '[]') from (
+    select p.id, p.name, coalesce(f.level, 0) as level, greatest(p.last_seen, f.last_seen) as seen, (select count(*) from fish_catches c where c.user_id = p.id) as fish
+    from profiles p left join fishers f on f.user_id = p.id
+    where coalesce(p_q, '') = '' or p.name ilike '%' || replace(replace(p_q, '%', ''), '_', '') || '%'
+    order by greatest(p.last_seen, f.last_seen) desc nulls last limit 12) x);
 end $$;
 create or replace function public.admin_end(p_what text, p_id bigint) returns jsonb language plpgsql security definer set search_path = public as $$
 declare u uuid := fx_admin();
@@ -8354,16 +8370,16 @@ create or replace function public.game_news() returns jsonb language plpgsql sec
 declare u uuid := fx_uid();
 begin
   return jsonb_build_object('admin', fx_is_admin(u),
-    'notices', (select coalesce(jsonb_agg(jsonb_build_object('id', id, 'title', title, 'body', body, 'kind', kind, 'at', starts_at, 'until', ends_at) order by id desc), '[]')
-      from game_notice where starts_at <= now() and (ends_at is null or ends_at > now())),
-    'gifts', (select coalesce(jsonb_agg(jsonb_build_object('id', g.id, 'title', g.title, 'msg', g.msg, 'gold', g.gold, 'baits', g.baits, 'res', g.res, 'until', g.ends_at) order by g.id), '[]')
-      from game_gift g where g.starts_at <= now() and (g.ends_at is null or g.ends_at > now()) and not exists (select 1 from game_gift_claim c where c.gift_id = g.id and c.user_id = u)));
+    'notices', (select coalesce(jsonb_agg(jsonb_build_object('id', id, 'title', title, 'body', body, 'kind', kind, 'at', starts_at, 'until', ends_at, 'personal', target is not null) order by id desc), '[]')
+      from game_notice where starts_at <= now() and (ends_at is null or ends_at > now()) and (target is null or target = u)),
+    'gifts', (select coalesce(jsonb_agg(jsonb_build_object('id', g.id, 'title', g.title, 'msg', g.msg, 'gold', g.gold, 'baits', g.baits, 'res', g.res, 'until', g.ends_at, 'personal', g.target is not null) order by g.id), '[]')
+      from game_gift g where (g.target is null or g.target = u) and g.starts_at <= now() and (g.ends_at is null or g.ends_at > now()) and not exists (select 1 from game_gift_claim c where c.gift_id = g.id and c.user_id = u)));
 end $$;
 create or replace function public.gift_claim(p_id bigint) returns jsonb language plpgsql security definer set search_path = public as $$
 declare u uuid := fx_uid(); g game_gift; k text;
 begin
   perform fx_fisher(u);
-  select * into g from game_gift where id = p_id and starts_at <= now() and (ends_at is null or ends_at > now());
+  select * into g from game_gift where id = p_id and (target is null or target = u) and starts_at <= now() and (ends_at is null or ends_at > now());
   if g.id is null then raise exception 'Seda kingitust enam pole'; end if;
   insert into game_gift_claim(gift_id, user_id) values (g.id, u) on conflict do nothing;
   if not found then raise exception 'Oled selle kingituse juba kätte saanud'; end if;
@@ -8431,7 +8447,7 @@ do $$ declare r record; begin
               'gear_state','gear_buy','license_buy','trap_set','trap_lift','trap_collect',
               'wear_state','clothes_buy','clothes_wear','clothes_auto','clothes_autoset','clothes_color',
               'event_state','event_quest_claim','event_prize_claim','journey_advance','duel_ping','duel_invite','duel_answer',
-              'weather_state', 'duel_invite_bot', 'presence_ping', 'journey_swap', 'cabin_state', 'cabin_build', 'cabin_rush', 'cabin_upgrade', 'cabin_saun', 'proc_daily_claim', 'skills_state', 'skill_up', 'skills_reset', 'drone_state', 'drone_buy', 'drone_send', 'drone_recall', 'drone_collect', 'drone_charge', 'drone_part_up', 'drone_auto_buy', 'fish_log', 'fish_activity', 'admin_state', 'admin_event_set', 'admin_notice_add', 'admin_notice_del', 'admin_gift_add', 'admin_gift_del', 'admin_end', 'game_news', 'gift_claim', 'fish_diary', 'fish_stats', 'kingdom_news_older', 'license_state', 'license_buy2', 'away_digest', 'cabin_repair', 'proc_state', 'proc_start', 'proc_finish', 'proc_cancel', 'proc_upgrade', 'proc_sell', 'proc_order', 'proc_quest', 'proc_feed', 'biz_state', 'biz_accept', 'biz_decline', 'biz_deliver', 'biz_offer', 'smoke_state', 'smoke_start', 'smoke_take', 'smoke_upgrade', 'smoke_buy', 'smoke_sell', 'fleet_state', 'fleet_buy', 'fleet_upgrade', 'fleet_repair', 'fleet_crew', 'fleet_send', 'fleet_collect', 'bots_world', 'bot_gift_send', 'bot_aquarium_like')) loop
+              'weather_state', 'duel_invite_bot', 'presence_ping', 'journey_swap', 'cabin_state', 'cabin_build', 'cabin_rush', 'cabin_upgrade', 'cabin_saun', 'proc_daily_claim', 'skills_state', 'skill_up', 'skills_reset', 'drone_state', 'drone_buy', 'drone_send', 'drone_recall', 'drone_collect', 'drone_charge', 'drone_part_up', 'drone_auto_buy', 'fish_log', 'fish_activity', 'admin_state', 'admin_event_set', 'admin_notice_add', 'admin_notice_del', 'admin_gift_add', 'admin_gift_del', 'admin_end', 'admin_players', 'game_news', 'gift_claim', 'fish_diary', 'fish_stats', 'kingdom_news_older', 'license_state', 'license_buy2', 'away_digest', 'cabin_repair', 'proc_state', 'proc_start', 'proc_finish', 'proc_cancel', 'proc_upgrade', 'proc_sell', 'proc_order', 'proc_quest', 'proc_feed', 'biz_state', 'biz_accept', 'biz_decline', 'biz_deliver', 'biz_offer', 'smoke_state', 'smoke_start', 'smoke_take', 'smoke_upgrade', 'smoke_buy', 'smoke_sell', 'fleet_state', 'fleet_buy', 'fleet_upgrade', 'fleet_repair', 'fleet_crew', 'fleet_send', 'fleet_collect', 'bots_world', 'bot_gift_send', 'bot_aquarium_like')) loop
     execute format('revoke all on function %s from public, anon', r.sig);
     if r.proname like 'fx\_%' then
       execute format('revoke all on function %s from authenticated', r.sig);

@@ -17850,9 +17850,9 @@ function gnRewards(g) { const rw = [];
 function gnUntil(v) { return v ? `kehtib kuni ${new Date(v).toLocaleString('et-EE', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}` : '' }
 function gnGiftCard(g, prev) {
   return `<div class="gn-n gn-gift"><span class="gn-ic">🎁</span><div><b>${esc(g.title || 'Kingitus')}</b>${g.msg ? `<p>${esc(g.msg)}</p>` : ''}<div class="gn-rw">${gnRewards(g).map(x => `<span>${x}</span>`).join('') || (prev ? '<span>Lisa kingitusse midagi</span>' : '')}</div>
-    <button class="btn sm" type="button" ${prev ? 'tabindex="-1" aria-hidden="true"' : `data-gngift="${g.id}"`} ${GN.busy && !prev ? 'disabled' : ''}>🎁 Võta vastu</button><small>Kingitus mängu omanikult kõigile mängijatele${g.until ? ' · ' + gnUntil(g.until) : ''}</small></div><span></span></div>` }
+    <button class="btn sm" type="button" ${prev ? 'tabindex="-1" aria-hidden="true"' : `data-gngift="${g.id}"`} ${GN.busy && !prev ? 'disabled' : ''}>🎁 Võta vastu</button><small>${g.personal ? 'Isiklik kingitus mängu omanikult sulle' : 'Kingitus mängu omanikult kõigile mängijatele'}${g.until ? ' · ' + gnUntil(g.until) : ''}</small></div><span></span></div>` }
 function gnNoticeCard(n, prev) { const K = GN_KIND[n.kind] || GN_KIND.info;
-  return `<div class="gn-n" style="--gc:${K[2]}"><span class="gn-ic">${K[0]}</span><div><b>${esc(n.title || 'Pealkiri')}</b>${n.body ? `<p>${esc(n.body)}</p>` : ''}<small>📣 Teade mängu omanikult</small></div><button class="gn-x" type="button" ${prev ? 'tabindex="-1" aria-hidden="true"' : `data-gnx="${n.id}"`} aria-label="Sulge teade">✕</button></div>` }
+  return `<div class="gn-n" style="--gc:${K[2]}"><span class="gn-ic">${K[0]}</span><div><b>${esc(n.title || 'Pealkiri')}</b>${n.body ? `<p>${esc(n.body)}</p>` : ''}<small>📣 ${n.personal ? 'Isiklik teade mängu omanikult' : 'Teade mängu omanikult'}</small></div><button class="gn-x" type="button" ${prev ? 'tabindex="-1" aria-hidden="true"' : `data-gnx="${n.id}"`} aria-label="Sulge teade">✕</button></div>` }
 async function gnClaim(id) {
   if (GN.busy) return; GN.busy = true; gnRender();
   try {
@@ -17875,7 +17875,8 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden && Da
 // AF hoiab vormide sisu, et ümberjoonistamisel midagi kaotsi ei läheks
 const AF = { sec: 'ev', evKind: 'onn', evIn: 15, evAt: '', evDur: '', evSpot: '', edit: null,
   nT: '', nB: '', nK: 'info', nH: 24, nIn: 0, nAt: '',
-  gT: '', gM: '', gG: 0, gB: '', gBQ: 0, gR: {}, gH: 72, gIn: 0, gAt: '', gOk: false };
+  gT: '', gM: '', gG: 0, gB: '', gBQ: 0, gR: {}, gH: 72, gIn: 0, gAt: '', gOk: false,
+  nOne: '', nTo: null, gOne: '', gTo: null, q: '' };
 const AD_EVD = { onn: '3× õnn ja 2× suuremad kalad kõigile', valitseja: 'Sügavuste Valitseja võib näkata (tase 20+)', torm: 'Vesi läheb tormiseks, enne tormi näkkab ahnelt', udu: 'Udu katab kõik püügikohad', parv: 'Valitud kohas näkkab 2× kiiremini' };
 const AD_DEF = { onn: 10, valitseja: 4, torm: 3, udu: 2, parv: 1.5 };
 const AD_IN = [[0, 'Kohe'], [5, '5 min'], [15, '15 min'], [30, '30 min'], [60, '1 h'], [180, '3 h'], ['oma', 'Muu aeg']];
@@ -17918,6 +17919,11 @@ textarea.ad-inp{min-height:76px;resize:vertical}
 .ad-pill.live{background:#3fbf7a;color:#062312}.ad-pill.wait{background:rgba(120,180,255,.25);color:#cfe3ff}.ad-pill.old{background:rgba(255,255,255,.1);color:#aab}
 .ad-ok{margin-top:12px;padding:12px 14px;border-radius:12px;border:1px solid #f2c14e;background:rgba(242,193,78,.12);display:grid;gap:10px}
 .ad-ok p{margin:0;color:#fff}.ad-ok div{display:flex;gap:8px;flex-wrap:wrap}
+.ad-pills{}.ad-pill.to{background:rgba(242,193,78,.22);color:#ffe8a8}
+.ad-pls{display:grid;gap:6px;margin-top:8px;max-height:300px;overflow:auto}
+.ad-pl{display:grid;text-align:left;gap:2px;padding:9px 12px;border-radius:12px;border:1px solid rgba(255,255,255,.08);background:rgba(0,0,0,.22);color:#eef4f0;font:inherit;cursor:pointer}
+.ad-pl b{font-size:14.5px}.ad-pl small{font-size:12px;color:var(--muted)}.ad-pl:hover,.ad-pl:focus-visible{border-color:#f2c14e;outline:none}
+.ad-to{display:flex;align-items:center;gap:10px;margin-top:8px;padding:9px 12px;border-radius:12px;background:rgba(242,193,78,.12);border:1px solid rgba(242,193,78,.4);color:#fff}.ad-to b{flex:1}
 .ad-act{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}
 </style>`);
 async function adLoad() { try { GN.ad = await rpc('admin_state'); GN.ad._at = Date.now() } catch (e) { GN.ad = { err: e.message } } if (FV.open && FV.tab === 'haldus') renderFV(true) }
@@ -17932,6 +17938,16 @@ function adDurTxt(m) { return m >= 60 ? String(m / 60).replace('.', ',') + ' h' 
 function adTimeChips(inKey, atKey, withNow) {
   return `<div class="ad-chips">${AD_IN.filter(x => withNow || x[0] !== 0).map(([v, l]) => `<button type="button" class="ad-chip ${String(AF[inKey]) === String(v) ? 'on' : ''}" data-adset="${inKey}" data-v="${v}">${l}</button>`).join('')}</div>
     ${AF[inKey] === 'oma' ? `<input class="ad-inp" style="margin-top:8px;max-width:260px" type="datetime-local" data-af="${atKey}" value="${AF[atKey] || adLocalIso(Date.now() + 36e5)}">` : ''}` }
+function adSeen(v) { if (!v) return 'pole ammu käinud'; const m = (Date.now() - Date.parse(v)) / 6e4; return m < 3 ? '🟢 mängib praegu' : m < 60 ? `käis ${Math.round(m)} min tagasi` : m < 1440 ? `käis ${Math.round(m / 60)} h tagasi` : `käis ${Math.round(m / 1440)} p tagasi` }
+function adPlList() { const L = GN.pl;
+  if (!L) return '<p class="lead" style="margin:6px 0 0">Otsin…</p>';
+  if (!L.length) return '<p class="lead" style="margin:6px 0 0">Sellise nimega mängijat ei leitud.</p>';
+  return L.map(p => `<button type="button" class="ad-pl" data-adpick="${p.id}"><b>${esc(p.name)}</b><small>Tase ${p.level} · ${fmt(p.fish)} kala · ${adSeen(p.seen)}</small></button>`).join('') }
+function adWho(pre) { const one = AF[pre + 'One'], to = AF[pre + 'To'];
+  let h = `<div class="ad-q">Kellele?</div><div class="ad-chips"><button type="button" class="ad-chip ${!one ? 'on' : ''}" data-adset="${pre}One" data-v="">👥 Kõigile</button><button type="button" class="ad-chip ${one ? 'on' : ''}" data-adset="${pre}One" data-v="1">👤 Ühele mängijale</button></div>`;
+  if (one) h += to ? `<div class="ad-to">👤 <b>${esc(to.name)}</b><button type="button" class="btn sm ghost" data-adunpick="${pre}">Vali teine</button></div>`
+    : `<input class="ad-inp" style="margin-top:8px" data-adq="${pre}" value="${esc(AF.q)}" placeholder="🔍 Kirjuta mängija nimi…" autocomplete="off"><div class="ad-pls" id="adPl">${adPlList()}</div>`;
+  return h }
 function adStatus(st, en) { const t = Date.now(), a = Date.parse(st), b = en ? Date.parse(en) : Infinity;
   return a > t ? `<span class="ad-pill wait">Algab ${adWhen(a)}</span>` : b > t ? `<span class="ad-pill live">Käib</span>` : `<span class="ad-pill old">Lõppenud</span>` }
 function adNowHtml(A) {
@@ -17965,25 +17981,27 @@ function adEvHtml(A) {
 }
 function adNHtml(A) {
   const st = adStart('nIn', 'nAt');
-  return `<div class="fv-card"><h2>📣 Uus teade kõigile</h2>
+  return `<div class="fv-card"><h2>📣 Uus teade</h2>
     <div class="ad-q">Valmis mallid</div><div class="ad-chips">${AD_N_TPL.map((x, i) => `<button type="button" class="ad-chip" data-adtpl="n${i}">${x[0]}</button>`).join('')}</div>
+    ${adWho('n')}
     <div class="ad-q">Pealkiri</div><input class="ad-inp" data-af="nT" maxlength="80" value="${esc(AF.nT)}" placeholder="nt Jõuluüritus algab!">
     <div class="ad-q">Tekst</div><textarea class="ad-inp" data-af="nB" maxlength="600" placeholder="Mida mängijad peaksid teadma?">${esc(AF.nB)}</textarea>
     <div class="ad-q">Liik</div><div class="ad-chips">${Object.entries(GN_KIND).map(([k, v]) => `<button type="button" class="ad-chip ${AF.nK === k ? 'on' : ''}" data-adset="nK" data-v="${k}">${v[0]} ${v[1]}</button>`).join('')}</div>
     <div class="ad-q">Millal ilmub?</div>${adTimeChips('nIn', 'nAt', true)}
     <div class="ad-q">Kui kaua näha on?</div><div class="ad-chips">${[[1, '1 tund'], [6, '6 tundi'], [24, '1 päev'], [72, '3 päeva'], [168, '1 nädal'], [0, 'Kuni lõpetan']].map(([v, l]) => `<button type="button" class="ad-chip ${+AF.nH === v ? 'on' : ''}" data-adset="nH" data-v="${v}">${l}</button>`).join('')}</div>
-    <div class="ad-prev"><small>👀 Nii näevad mängijad seda ekraani ülaosas:</small><div id="adNPrev">${gnNoticeCard({ title: AF.nT, body: AF.nB, kind: AF.nK }, true)}</div></div>
-    <div class="ad-sum"><span>${isNaN(st) ? 'Vali aeg' : AF.nIn === 0 || AF.nIn === '0' ? 'Ilmub kohe kõigile' : 'Ilmub ' + adWhen(st)}</span><button class="btn" type="button" data-ad="nadd" ${GN.busy || isNaN(st) ? 'disabled' : ''}>📣 Saada teade</button></div></div>
+    <div class="ad-prev"><small>👀 Nii näevad mängijad seda ekraani ülaosas:</small><div id="adNPrev">${gnNoticeCard({ title: AF.nT, body: AF.nB, kind: AF.nK, personal: !!AF.nOne }, true)}</div></div>
+    <div class="ad-sum"><span>${AF.nOne && !AF.nTo ? 'Vali mängija' : isNaN(st) ? 'Vali aeg' : (AF.nIn === 0 || AF.nIn === '0' ? 'Ilmub kohe ' : 'Ilmub ' + adWhen(st) + ' ') + (AF.nTo ? 'mängijale ' + esc(AF.nTo.name) : 'kõigile')}</span><button class="btn" type="button" data-ad="nadd" ${GN.busy || isNaN(st) || (AF.nOne && !AF.nTo) ? 'disabled' : ''}>📣 Saada teade</button></div></div>
     <div class="fv-card"><h2>Saadetud teated</h2>${(A.notices || []).map(n => { const on = !n.ends_at || Date.parse(n.ends_at) > Date.now(), K = GN_KIND[n.kind] || GN_KIND.info;
-      return `<div class="ad-li"><div><b>${K[0]} ${esc(n.title)}</b>${adStatus(n.starts_at, n.ends_at)}<small>${esc(n.body || '')}</small><small>${on ? (n.ends_at ? 'Näha kuni ' + adWhen(Date.parse(n.ends_at)) : 'Näha kuni lõpetad') : 'Lõppes ' + adWhen(Date.parse(n.ends_at))}</small></div>
+      return `<div class="ad-li"><div><b>${K[0]} ${esc(n.title)}</b>${adStatus(n.starts_at, n.ends_at)}${n.target ? `<span class="ad-pill to">👤 ${esc(n.who || '?')}</span>` : ''}<small>${esc(n.body || '')}</small><small>${on ? (n.ends_at ? 'Näha kuni ' + adWhen(Date.parse(n.ends_at)) : 'Näha kuni lõpetad') : 'Lõppes ' + adWhen(Date.parse(n.ends_at))}</small></div>
         <div class="ad-act">${on ? `<button class="btn sm ghost" type="button" data-ad="nend" data-arg="${n.id}">⏹ Lõpeta</button>` : ''}<button class="btn sm ghost" type="button" data-ad="ndel" data-arg="${n.id}">🗑</button></div></div>` }).join('') || '<p class="lead">Teateid pole veel saadetud.</p>'}</div>`;
 }
-function adGift() { const baits = {}, res = {}; if (AF.gB && +AF.gBQ > 0) baits[AF.gB] = Math.round(+AF.gBQ); for (const [k, q] of Object.entries(AF.gR)) if (+q > 0) res[k] = Math.round(+q); return { title: AF.gT, msg: AF.gM, gold: Math.round(+AF.gG || 0), baits, res } }
+function adGift() { const baits = {}, res = {}; if (AF.gB && +AF.gBQ > 0) baits[AF.gB] = Math.round(+AF.gBQ); for (const [k, q] of Object.entries(AF.gR)) if (+q > 0) res[k] = Math.round(+q); return { title: AF.gT, msg: AF.gM, gold: Math.round(+AF.gG || 0), baits, res, personal: !!AF.gOne } }
 function adGHtml(A) {
   const st = adStart('gIn', 'gAt'), g = adGift(), empty = !g.gold && !Object.keys(g.baits).length && !Object.keys(g.res).length;
   const baits = (FD.baits || []).filter(b => b.consumable);
-  return `<div class="fv-card"><h2>🎁 Uus kingitus kõigile</h2>
+  return `<div class="fv-card"><h2>🎁 Uus kingitus</h2>
     <div class="ad-q">Valmis kingitused</div><div class="ad-chips">${AD_G_TPL.map((x, i) => `<button type="button" class="ad-chip" data-adtpl="g${i}">${x[0]}</button>`).join('')}</div>
+    ${adWho('g')}
     <div class="ad-q">Pealkiri</div><input class="ad-inp" data-af="gT" maxlength="80" value="${esc(AF.gT)}" placeholder="nt Häid jõule!">
     <div class="ad-q">Sõnum</div><input class="ad-inp" data-af="gM" maxlength="400" value="${esc(AF.gM)}" placeholder="Aitäh, et mängite!">
     <div class="ad-q">Mis kingituses on?</div><div class="ad-grid">
@@ -17994,10 +18012,10 @@ function adGHtml(A) {
     <div class="ad-q">Millal saab kätte?</div>${adTimeChips('gIn', 'gAt', true)}
     <div class="ad-q">Kui kaua saab vastu võtta?</div><div class="ad-chips">${[[24, '1 päev'], [72, '3 päeva'], [168, '1 nädal'], [0, 'Kuni lõpetan']].map(([v, l]) => `<button type="button" class="ad-chip ${+AF.gH === v ? 'on' : ''}" data-adset="gH" data-v="${v}">${l}</button>`).join('')}</div>
     <div class="ad-prev"><small>👀 Nii näevad mängijad kingitust:</small><div id="adGPrev">${gnGiftCard(g, true)}</div></div>
-    ${AF.gOk ? `<div class="ad-ok"><p>Saadan kingituse <b>${fmt(A.players)} kalurile</b>${AF.gIn === 0 || AF.gIn === '0' ? '' : ' (' + adWhen(st) + ')'}. Iga mängija saab selle ühe korra. Kas saadan?</p><div><button class="btn" type="button" data-ad="gadd" ${GN.busy ? 'disabled' : ''}>✅ Jah, saada</button><button class="btn ghost" type="button" data-adset="gOk" data-v="">Tagasi</button></div></div>`
-      : `<div class="ad-sum"><span>${empty ? 'Lisa kingitusse kulda, sööta või varusid' : isNaN(st) ? 'Vali aeg' : AF.gIn === 0 || AF.gIn === '0' ? 'Kõik saavad kohe vastu võtta' : 'Saab vastu võtta ' + adWhen(st)}</span><button class="btn" type="button" data-adset="gOk" data-v="1" ${empty || isNaN(st) || !AF.gT.trim() ? 'disabled' : ''}>🎁 Saada kingitus</button></div>`}</div>
+    ${AF.gOk ? `<div class="ad-ok"><p>Saadan kingituse ${AF.gTo ? `mängijale <b>${esc(AF.gTo.name)}</b>` : `<b>${fmt(A.players)} kalurile</b>`}${AF.gIn === 0 || AF.gIn === '0' ? '' : ' (' + adWhen(st) + ')'}. ${AF.gTo ? '' : 'Iga mängija saab selle ühe korra. '}Kas saadan?</p><div><button class="btn" type="button" data-ad="gadd" ${GN.busy ? 'disabled' : ''}>✅ Jah, saada</button><button class="btn ghost" type="button" data-adset="gOk" data-v="">Tagasi</button></div></div>`
+      : `<div class="ad-sum"><span>${AF.gOne && !AF.gTo ? 'Vali mängija' : empty ? 'Lisa kingitusse kulda, sööta või varusid' : isNaN(st) ? 'Vali aeg' : (AF.gTo ? esc(AF.gTo.name) + ' saab ' : 'Kõik saavad ') + (AF.gIn === 0 || AF.gIn === '0' ? 'kohe vastu võtta' : 'vastu võtta ' + adWhen(st))}</span><button class="btn" type="button" data-adset="gOk" data-v="1" ${empty || isNaN(st) || !AF.gT.trim() || (AF.gOne && !AF.gTo) ? 'disabled' : ''}>🎁 Saada kingitus</button></div>`}</div>
     <div class="fv-card"><h2>Saadetud kingitused</h2>${(A.gifts || []).map(x => { const on = !x.ends_at || Date.parse(x.ends_at) > Date.now();
-      return `<div class="ad-li"><div><b>🎁 ${esc(x.title)}</b>${adStatus(x.starts_at, x.ends_at)}<small>${gnRewards(x).join(' · ')}</small><small>✅ ${fmt(x.claims)} / ${fmt(A.players)} mängijat võttis vastu · ${on ? (x.ends_at ? 'kuni ' + adWhen(Date.parse(x.ends_at)) : 'kuni lõpetad') : 'lõppenud'}</small></div>
+      return `<div class="ad-li"><div><b>🎁 ${esc(x.title)}</b>${adStatus(x.starts_at, x.ends_at)}${x.target ? `<span class="ad-pill to">👤 ${esc(x.who || '?')}</span>` : ''}<small>${gnRewards(x).join(' · ')}</small><small>${x.target ? (x.claims ? '✅ vastu võetud' : '⏳ ootab vastuvõtmist') : `✅ ${fmt(x.claims)} / ${fmt(A.players)} mängijat võttis vastu`} · ${on ? (x.ends_at ? 'kuni ' + adWhen(Date.parse(x.ends_at)) : 'kuni lõpetad') : 'lõppenud'}</small></div>
         <div class="ad-act">${on ? `<button class="btn sm ghost" type="button" data-ad="gend" data-arg="${x.id}">⏹ Lõpeta</button>` : ''}<button class="btn sm ghost" type="button" data-ad="gdel" data-arg="${x.id}">🗑</button></div></div>` }).join('') || '<p class="lead">Kingitusi pole veel saadetud.</p>'}</div>`;
 }
 function adTab() {
@@ -18011,9 +18029,17 @@ function adTab() {
     ${AF.sec === 'n' ? adNHtml(A) : AF.sec === 'g' ? adGHtml(A) : adEvHtml(A)}`;
 }
 function adPreview() {
-  const n = document.getElementById('adNPrev'); if (n) n.innerHTML = gnNoticeCard({ title: AF.nT, body: AF.nB, kind: AF.nK }, true);
+  const n = document.getElementById('adNPrev'); if (n) n.innerHTML = gnNoticeCard({ title: AF.nT, body: AF.nB, kind: AF.nK, personal: !!AF.nOne }, true);
   const g = document.getElementById('adGPrev'); if (g) g.innerHTML = gnGiftCard(adGift(), true);
 }
+let adQT = 0;
+async function adSearch() { const q = AF.q.trim(); try { const r = await rpc('admin_players', { p_q: q }); if (AF.q.trim() === q) GN.pl = r } catch (e) { GN.pl = [] } const el = document.getElementById('adPl'); if (el) el.innerHTML = adPlList() }
+document.addEventListener('input', e => { const el = e.target.closest('[data-adq]'); if (!el) return; AF.q = el.value; clearTimeout(adQT); adQT = setTimeout(adSearch, 300) });
+document.addEventListener('focusin', e => { if (e.target.closest('[data-adq]')) { FV.busyUI = 'ad'; if (!GN.pl) adSearch() } });
+document.addEventListener('focusout', e => { if (e.target.closest('[data-adq]') && FV.busyUI === 'ad') FV.busyUI = false });
+document.addEventListener('click', e => {
+  const p = e.target.closest('[data-adpick]'); if (p) { const pl = (GN.pl || []).find(x => x.id === p.dataset.adpick); if (pl) { AF[AF.sec + 'To'] = { id: pl.id, name: pl.name }; AF.gOk = false; FV.busyUI = false; renderFV(true) } return }
+  const u = e.target.closest('[data-adunpick]'); if (u) { AF[u.dataset.adunpick + 'To'] = null; renderFV(true) } });
 // sisestus: kirjutamine uuendab ainult eelvaadet (fookus ei kao)
 document.addEventListener('input', e => { const el = e.target.closest('[data-af]'); if (!el) return; const k = el.dataset.af;
   if (k.startsWith('gR.')) AF.gR[k.slice(3)] = el.value; else AF[k] = el.value; AF.gOk = false; adPreview() });
@@ -18025,6 +18051,7 @@ document.addEventListener('click', e => {
   if (s) { const k = s.dataset.adset, v = s.dataset.v;
     AF[k] = ['evIn', 'nIn', 'gIn', 'nH', 'gH'].includes(k) && v !== 'oma' ? +v : v;
     if (k === 'gOk') AF.gOk = !!v;
+    if (k === 'nOne' || k === 'gOne') { AF.gOk = false; if (v && !GN.pl) adSearch() }
     if (/In$/.test(k) && v === 'oma') { const at = k.replace('In', 'At'); if (!AF[at]) AF[at] = adLocalIso(Date.now() + 36e5) }
     renderFV(true); return }
   const t = e.target.closest('[data-adtpl]');
@@ -18044,11 +18071,11 @@ async function adAct(a, arg) {
   else if (a === 'evdel') { fn = 'admin_event_set'; args = { p_slot: +arg, p_kind: 'none' }; done = () => toast('Sündmus eemaldatud', 'good') }
   else if (a === 'evauto') { fn = 'admin_event_set'; args = { p_slot: +arg, p_kind: 'auto' }; done = () => toast('Automaatne sündmus taastatud', 'good') }
   else if (a === 'nadd') { if (!AF.nT.trim()) return toast('Kirjuta teatele pealkiri', 'bad'); const st = adStart('nIn', 'nAt');
-    fn = 'admin_notice_add'; args = { p_title: AF.nT, p_body: AF.nB, p_kind: AF.nK, p_hours: +AF.nH, p_start: +AF.nIn === 0 && AF.nIn !== 'oma' ? null : new Date(st).toISOString() };
-    done = () => { toast(args.p_start ? '📣 Teade planeeritud' : '📣 Teade saadetud kõigile', 'good'); Object.assign(AF, { nT: '', nB: '' }) } }
+    fn = 'admin_notice_add'; args = { p_title: AF.nT, p_body: AF.nB, p_kind: AF.nK, p_hours: +AF.nH, p_start: +AF.nIn === 0 && AF.nIn !== 'oma' ? null : new Date(st).toISOString(), p_target: AF.nOne && AF.nTo ? AF.nTo.id : null };
+    done = () => { toast(args.p_start ? '📣 Teade planeeritud' : AF.nTo && args.p_target ? `📣 Teade saadetud: ${AF.nTo.name}` : '📣 Teade saadetud kõigile', 'good'); Object.assign(AF, { nT: '', nB: '' }) } }
   else if (a === 'gadd') { const st = adStart('gIn', 'gAt'), g = adGift();
-    fn = 'admin_gift_add'; args = { p_title: g.title, p_msg: g.msg, p_gold: g.gold, p_baits: g.baits, p_res: g.res, p_hours: +AF.gH, p_start: +AF.gIn === 0 && AF.gIn !== 'oma' ? null : new Date(st).toISOString() };
-    done = () => { toast(args.p_start ? '🎁 Kingitus planeeritud' : '🎁 Kingitus saadetud kõigile', 'gold'); Object.assign(AF, { gT: '', gM: '', gG: 0, gB: '', gBQ: 0, gR: {}, gOk: false }) } }
+    fn = 'admin_gift_add'; args = { p_title: g.title, p_msg: g.msg, p_gold: g.gold, p_baits: g.baits, p_res: g.res, p_hours: +AF.gH, p_start: +AF.gIn === 0 && AF.gIn !== 'oma' ? null : new Date(st).toISOString(), p_target: AF.gOne && AF.gTo ? AF.gTo.id : null };
+    done = () => { toast(args.p_start ? '🎁 Kingitus planeeritud' : AF.gTo && args.p_target ? `🎁 Kingitus saadetud: ${AF.gTo.name}` : '🎁 Kingitus saadetud kõigile', 'gold'); Object.assign(AF, { gT: '', gM: '', gG: 0, gB: '', gBQ: 0, gR: {}, gOk: false }) } }
   else if (a === 'nend' || a === 'gend') { fn = 'admin_end'; args = { p_what: a === 'nend' ? 'notice' : 'gift', p_id: +arg }; done = () => toast(a === 'nend' ? 'Teade lõpetatud' : 'Kingitus lõpetatud', 'good') }
   else if (a === 'ndel') { fn = 'admin_notice_del'; args = { p_id: +arg }; done = () => toast('Teade kustutatud', 'good') }
   else if (a === 'gdel') { fn = 'admin_gift_del'; args = { p_id: +arg }; done = () => toast('Kingitus kustutatud', 'good') }
