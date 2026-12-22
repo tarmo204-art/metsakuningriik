@@ -98,7 +98,7 @@ function fightDraw(c, w, h, t, tip) {
     if (Math.random() < .6) FX.drops.push({ x: fxp + rnd(-L * .3, L * .3), y: ly + rnd(-5, 5), vx: rnd(-40, 40), vy: rnd(-20, 30), life: .7, r: rnd(1, 2.4) });
   } else {
     if (hk.leapOut) { hk.leapOut = false; fxDrops(fxp, fy - 8, 22, 1.3); fxRing(fxp, fy, 70); fxRing(fxp, fy, 44); if (typeof sfx === 'function') sfx('splash'); if (typeof lensSplash === 'function') lensSplash(w, h, 8) }
-    c.save(); c.translate(fxp, fy); c.rotate(rot); c.globalAlpha = IMGF ? .9 : .6; c.filter = IMGF ? 'saturate(.8) brightness(.85) hue-rotate(-10deg)' : 'brightness(0)'; drawLook(c, 0, 0, L, LK, t * (surging ? 3 : 1.6), dir); c.filter = 'none'; c.globalAlpha = 1; c.restore();
+    c.save(); c.translate(fxp, fy); c.rotate(rot); c.globalAlpha = IMGF ? .82 : .6; c.filter = IMGF ? 'brightness(.5) saturate(.65) contrast(1.05) hue-rotate(-14deg)' : 'brightness(0)'; // vee all tumedam drawLook(c, 0, 0, L, LK, t * (surging ? 3 : 1.6), dir); c.filter = 'none'; c.globalAlpha = 1; c.restore();
   }
   if (Math.random() < (surging ? .7 : .3)) fxDrops(fxp + rnd(-L * .45, L * .45), fy - h * .08 + rnd(-6, 6), surging ? 6 : 3, surging ? .9 : .6);
   c.strokeStyle = 'rgba(255,255,255,.35)'; c.lineWidth = 1.5; c.beginPath(); c.ellipse(fxp, fy - 4, L * .45 + Math.sin(t * 6) * 4, 5, 0, 0, 7); c.stroke();
