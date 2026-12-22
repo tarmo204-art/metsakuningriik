@@ -8285,11 +8285,11 @@ declare u uuid := fx_uid(); begin if not fx_is_admin(u) then raise exception 'Se
 create or replace function public.admin_state() returns jsonb language plpgsql security definer set search_path = public as $$
 declare u uuid := fx_admin(); n0 bigint := floor(extract(epoch from now()) / 1800)::bigint; n bigint; e jsonb; ev jsonb := '[]'; ov wev_override;
 begin
-  for n in n0 .. n0 + 96 loop -- järgmised 48 tundi
+  for n in n0 - 5 .. n0 + 96 loop -- praegu käiv ja järgmised 48 tundi
     e := fx_wev_slot(n); select * into ov from wev_override where slot = n;
-    if e is not null or ov.slot is not null then
+    if (e is not null and (e ->> 'end')::timestamptz > now()) or (e is null and ov.slot is not null and n >= n0) then
       ev := ev || jsonb_build_array(coalesce(e, jsonb_build_object('kind', 'none', 'warn', to_timestamp(n * 1800), 'start', to_timestamp(n * 1800), 'end', to_timestamp(n * 1800 + 1800)))
-        || jsonb_build_object('slot', n, 'custom', ov.slot is not null));
+        || jsonb_build_object('slot', n, 'custom', ov.slot is not null, 'dur', ov.dur));
     end if;
   end loop;
   return jsonb_build_object('now', now(), 'events', ev,
@@ -8310,28 +8310,41 @@ begin
   wl := case when p_kind in ('torm', 'valitseja', 'onn') then 120 else 0 end; -- hoiatus enne algust
   n := floor((extract(epoch from p_start) - wl) / 1800)::bigint; off := round(extract(epoch from p_start) - wl - n * 1800)::int;
   if p_min is not null and (p_min < 1 or p_min > 120) then raise exception 'Kestus peab olema 1 kuni 120 minutit'; end if;
+  -- muutmisel: kui sündmus liigub teise pooltundi, siis vana koht jääb tühjaks
+  if p_slot is not null and p_slot <> n then
+    insert into wev_override(slot, kind, by) values (p_slot, 'none', u) on conflict (slot) do update set kind = 'none', dur = null, by = u, at = now();
+  end if;
   insert into wev_override(slot, kind, off, spot, dur, by) values (n, p_kind, off, p_spot, round(p_min * 60)::int, u)
     on conflict (slot) do update set kind = excluded.kind, off = excluded.off, spot = excluded.spot, dur = excluded.dur, by = u, at = now();
   return admin_state();
 end $$;
-create or replace function public.admin_notice_add(p_title text, p_body text, p_kind text default 'info', p_hours int default 24) returns jsonb language plpgsql security definer set search_path = public as $$
-declare u uuid := fx_admin();
+drop function if exists public.admin_notice_add(text, text, text, int);
+create or replace function public.admin_notice_add(p_title text, p_body text, p_kind text default 'info', p_hours int default 24, p_start timestamptz default null) returns jsonb language plpgsql security definer set search_path = public as $$
+declare u uuid := fx_admin(); st timestamptz := greatest(now(), coalesce(p_start, now()));
 begin
   if coalesce(trim(p_title), '') = '' then raise exception 'Teatel peab olema pealkiri'; end if;
-  insert into game_notice(title, body, kind, ends_at) values (left(trim(p_title), 80), left(coalesce(p_body, ''), 600), coalesce(nullif(p_kind, ''), 'info'),
-    case when coalesce(p_hours, 0) > 0 then now() + make_interval(hours => least(p_hours, 24 * 60)) end);
+  insert into game_notice(title, body, kind, starts_at, ends_at) values (left(trim(p_title), 80), left(coalesce(p_body, ''), 600), coalesce(nullif(p_kind, ''), 'info'), st,
+    case when coalesce(p_hours, 0) > 0 then st + make_interval(hours => least(p_hours, 24 * 60)) end);
   return admin_state();
 end $$;
 create or replace function public.admin_notice_del(p_id bigint) returns jsonb language plpgsql security definer set search_path = public as $$
 declare u uuid := fx_admin(); begin delete from game_notice where id = p_id; return admin_state(); end $$;
-create or replace function public.admin_gift_add(p_title text, p_msg text, p_gold int, p_baits jsonb, p_res jsonb, p_hours int default 72) returns jsonb language plpgsql security definer set search_path = public as $$
-declare u uuid := fx_admin(); k text;
+drop function if exists public.admin_gift_add(text, text, int, jsonb, jsonb, int);
+create or replace function public.admin_gift_add(p_title text, p_msg text, p_gold int, p_baits jsonb, p_res jsonb, p_hours int default 72, p_start timestamptz default null) returns jsonb language plpgsql security definer set search_path = public as $$
+declare u uuid := fx_admin(); k text; st timestamptz := greatest(now(), coalesce(p_start, now()));
 begin
   if coalesce(trim(p_title), '') = '' then raise exception 'Kingitusel peab olema pealkiri'; end if;
   if coalesce(p_gold, 0) < 0 or coalesce(p_gold, 0) > 1000000 then raise exception 'Kulla kogus peab olema 0 … 1 000 000'; end if;
   for k in select jsonb_object_keys(coalesce(p_baits, '{}')) loop if not exists(select 1 from fish_baits where id = k) then raise exception 'Tundmatu sööt %', k; end if; end loop;
-  insert into game_gift(title, msg, gold, baits, res, ends_at) values (left(trim(p_title), 80), left(coalesce(p_msg, ''), 400), coalesce(p_gold, 0), coalesce(p_baits, '{}'), coalesce(p_res, '{}'),
-    case when coalesce(p_hours, 0) > 0 then now() + make_interval(hours => least(p_hours, 24 * 60)) end);
+  insert into game_gift(title, msg, gold, baits, res, starts_at, ends_at) values (left(trim(p_title), 80), left(coalesce(p_msg, ''), 400), coalesce(p_gold, 0), coalesce(p_baits, '{}'), coalesce(p_res, '{}'), st,
+    case when coalesce(p_hours, 0) > 0 then st + make_interval(hours => least(p_hours, 24 * 60)) end);
+  return admin_state();
+end $$;
+create or replace function public.admin_end(p_what text, p_id bigint) returns jsonb language plpgsql security definer set search_path = public as $$
+declare u uuid := fx_admin();
+begin
+  if p_what = 'notice' then update game_notice set ends_at = now(), starts_at = least(starts_at, now()) where id = p_id;
+  elsif p_what = 'gift' then update game_gift set ends_at = now(), starts_at = least(starts_at, now()) where id = p_id; end if;
   return admin_state();
 end $$;
 create or replace function public.admin_gift_del(p_id bigint) returns jsonb language plpgsql security definer set search_path = public as $$
@@ -8418,7 +8431,7 @@ do $$ declare r record; begin
               'gear_state','gear_buy','license_buy','trap_set','trap_lift','trap_collect',
               'wear_state','clothes_buy','clothes_wear','clothes_auto','clothes_autoset','clothes_color',
               'event_state','event_quest_claim','event_prize_claim','journey_advance','duel_ping','duel_invite','duel_answer',
-              'weather_state', 'duel_invite_bot', 'presence_ping', 'journey_swap', 'cabin_state', 'cabin_build', 'cabin_rush', 'cabin_upgrade', 'cabin_saun', 'proc_daily_claim', 'skills_state', 'skill_up', 'skills_reset', 'drone_state', 'drone_buy', 'drone_send', 'drone_recall', 'drone_collect', 'drone_charge', 'drone_part_up', 'drone_auto_buy', 'fish_log', 'fish_activity', 'admin_state', 'admin_event_set', 'admin_notice_add', 'admin_notice_del', 'admin_gift_add', 'admin_gift_del', 'game_news', 'gift_claim', 'fish_diary', 'fish_stats', 'kingdom_news_older', 'license_state', 'license_buy2', 'away_digest', 'cabin_repair', 'proc_state', 'proc_start', 'proc_finish', 'proc_cancel', 'proc_upgrade', 'proc_sell', 'proc_order', 'proc_quest', 'proc_feed', 'biz_state', 'biz_accept', 'biz_decline', 'biz_deliver', 'biz_offer', 'smoke_state', 'smoke_start', 'smoke_take', 'smoke_upgrade', 'smoke_buy', 'smoke_sell', 'fleet_state', 'fleet_buy', 'fleet_upgrade', 'fleet_repair', 'fleet_crew', 'fleet_send', 'fleet_collect', 'bots_world', 'bot_gift_send', 'bot_aquarium_like')) loop
+              'weather_state', 'duel_invite_bot', 'presence_ping', 'journey_swap', 'cabin_state', 'cabin_build', 'cabin_rush', 'cabin_upgrade', 'cabin_saun', 'proc_daily_claim', 'skills_state', 'skill_up', 'skills_reset', 'drone_state', 'drone_buy', 'drone_send', 'drone_recall', 'drone_collect', 'drone_charge', 'drone_part_up', 'drone_auto_buy', 'fish_log', 'fish_activity', 'admin_state', 'admin_event_set', 'admin_notice_add', 'admin_notice_del', 'admin_gift_add', 'admin_gift_del', 'admin_end', 'game_news', 'gift_claim', 'fish_diary', 'fish_stats', 'kingdom_news_older', 'license_state', 'license_buy2', 'away_digest', 'cabin_repair', 'proc_state', 'proc_start', 'proc_finish', 'proc_cancel', 'proc_upgrade', 'proc_sell', 'proc_order', 'proc_quest', 'proc_feed', 'biz_state', 'biz_accept', 'biz_decline', 'biz_deliver', 'biz_offer', 'smoke_state', 'smoke_start', 'smoke_take', 'smoke_upgrade', 'smoke_buy', 'smoke_sell', 'fleet_state', 'fleet_buy', 'fleet_upgrade', 'fleet_repair', 'fleet_crew', 'fleet_send', 'fleet_collect', 'bots_world', 'bot_gift_send', 'bot_aquarium_like')) loop
     execute format('revoke all on function %s from public, anon', r.sig);
     if r.proname like 'fx\_%' then
       execute format('revoke all on function %s from authenticated', r.sig);
