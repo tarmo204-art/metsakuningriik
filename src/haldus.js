@@ -50,6 +50,7 @@ function gnRender() {
   bar.innerHTML = gs.join('') + ns.join('');
 }
 function gnRewards(g) { const rw = [];
+  if (g.things) { if (g.gold) rw.push(`🪙 ${fmt(g.gold)} kulda`); g.things.forEach(t => rw.push(`${t.ic} ${fmt(t.qty)} × ${esc(t.name)}`)); for (const [k, q] of Object.entries(g.res || {})) rw.push(`📦 ${q} × ${esc((GN_RES.find(x => x[0] === k) || [k, k])[1])}`); return rw }
   if (g.gold) rw.push(`🪙 ${fmt(g.gold)} kulda`);
   for (const [k, q] of Object.entries(g.baits || {})) rw.push(`🪱 ${q} × ${esc((FD.bait && FD.bait[k] && FD.bait[k].name) || k)}`);
   for (const [k, q] of Object.entries(g.res || {})) rw.push(`📦 ${q} × ${esc((GN_RES.find(x => x[0] === k) || [k, k])[1])}`);
@@ -82,7 +83,7 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden && Da
 // AF hoiab vormide sisu, et ümberjoonistamisel midagi kaotsi ei läheks
 const AF = { sec: 'ev', evKind: 'onn', evIn: 15, evAt: '', evDur: '', evSpot: '', edit: null,
   nT: '', nB: '', nK: 'info', nH: 24, nIn: 0, nAt: '',
-  gT: '', gM: '', gG: 0, gB: '', gBQ: 0, gR: {}, gH: 72, gIn: 0, gAt: '', gOk: false,
+  gT: '', gM: '', gG: 0, gX: {}, gSel: '', gSelQ: 1, gR: {}, gH: 72, gIn: 0, gAt: '', gOk: false,
   nOne: '', nTo: null, gOne: '', gTo: null, q: '' };
 const AD_EVD = { onn: '3× õnn ja 2× suuremad kalad kõigile', valitseja: 'Sügavuste Valitseja võib näkata (tase 20+)', torm: 'Vesi läheb tormiseks, enne tormi näkkab ahnelt', udu: 'Udu katab kõik püügikohad', parv: 'Valitud kohas näkkab 2× kiiremini' };
 const AD_DEF = { onn: 10, valitseja: 4, torm: 3, udu: 2, parv: 1.5 };
@@ -93,10 +94,10 @@ const AD_N_TPL = [
   ['🍀 Õnnetund', { nT: 'Õnnetund tuleb!', nB: 'Täna õhtul on pikk Õnnetund – 3× õnn ja suuremad kalad. Ära maga maha!', nK: 'event', nH: 24 }],
   ['🎄 Pühad', { nT: 'Häid pühi!', nB: 'Aitäh, et mängite Metsakuningriiki. Pühade ajal ootavad teid üllatused!', nK: 'event', nH: 168 }]];
 const AD_G_TPL = [
-  ['Väike', { gT: 'Väike kingitus', gM: 'Aitäh, et mängid!', gG: 500, gB: 'uss', gBQ: 10, gR: {} }],
-  ['Keskmine', { gT: 'Kingitus kõigile', gM: 'Head püüki!', gG: 2500, gB: 'uss', gBQ: 30, gR: { wood: 50, stone: 50 } }],
-  ['Suur', { gT: 'Suur kingitus!', gM: 'Aitäh, et oled meiega!', gG: 10000, gB: 'uss', gBQ: 100, gR: { wood: 200, stone: 200, food: 100 } }],
-  ['🎄 Jõulud', { gT: 'Häid jõule!', gM: 'Rahulikke pühi ja suuri saake!', gG: 5000, gB: 'uss', gBQ: 50, gR: { wood: 100, berries: 100 } }]];
+  ['Väike', { gT: 'Väike kingitus', gM: 'Aitäh, et mängid!', gG: 500, gX: { 'b:uss': 10 }, gR: {} }],
+  ['Keskmine', { gT: 'Kingitus kõigile', gM: 'Head püüki!', gG: 2500, gX: { 'b:uss': 30, 'i:parl': 3 }, gR: { wood: 50, stone: 50 } }],
+  ['Suur', { gT: 'Suur kingitus!', gM: 'Aitäh, et oled meiega!', gG: 10000, gX: { 'b:uss': 100, 'i:kristall': 2, 'i:soomus': 1 }, gR: { wood: 200, stone: 200, food: 100 } }],
+  ['🎄 Jõulud', { gT: 'Häid jõule!', gM: 'Rahulikke pühi ja suuri saake!', gG: 5000, gX: { 'b:uss': 50, 'i:merevaik': 5, 'i:mustparl': 1 }, gR: { wood: 100, berries: 100 } }]];
 document.head.insertAdjacentHTML('beforeend', `<style>
 .ad-seg{display:grid;grid-template-columns:repeat(3,1fr);gap:4px;padding:4px;border-radius:14px;background:rgba(0,0,0,.28);position:sticky;top:0;z-index:3}
 .ad-seg button{position:relative;white-space:nowrap;border:0;border-radius:10px;padding:10px 6px;background:transparent;color:#c9d6dc;font:inherit;font-size:14px;font-weight:600;cursor:pointer;display:flex;gap:6px;align-items:center;justify-content:center}
@@ -131,6 +132,11 @@ textarea.ad-inp{min-height:76px;resize:vertical}
 .ad-pl{display:grid;text-align:left;gap:2px;padding:9px 12px;border-radius:12px;border:1px solid rgba(255,255,255,.08);background:rgba(0,0,0,.22);color:#eef4f0;font:inherit;cursor:pointer}
 .ad-pl b{font-size:14.5px}.ad-pl small{font-size:12px;color:var(--muted)}.ad-pl:hover,.ad-pl:focus-visible{border-color:#f2c14e;outline:none}
 .ad-to{display:flex;align-items:center;gap:10px;margin-top:8px;padding:9px 12px;border-radius:12px;background:rgba(242,193,78,.12);border:1px solid rgba(242,193,78,.4);color:#fff}.ad-to b{flex:1}
+.ad-addrow{display:grid;grid-template-columns:1fr 90px auto;gap:8px;align-items:center}
+.ad-xs{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
+.ad-x{display:inline-flex;align-items:center;gap:6px;padding:5px 6px 5px 11px;border-radius:999px;background:rgba(242,193,78,.12);border:1px solid rgba(242,193,78,.35);font-size:13.5px;color:#f4ead0}
+.ad-x b{color:#ffe8a8}.ad-x button{border:0;width:22px;height:22px;border-radius:50%;background:rgba(0,0,0,.3);color:#fff;cursor:pointer;font-size:11px}
+@media (max-width:420px){.ad-addrow{grid-template-columns:1fr 76px}.ad-addrow .btn{grid-column:1/-1}}
 .ad-act{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}
 </style>`);
 async function adLoad() { try { GN.ad = await rpc('admin_state'); GN.ad._at = Date.now() } catch (e) { GN.ad = { err: e.message } } if (FV.open && FV.tab === 'haldus') renderFV(true) }
@@ -202,25 +208,41 @@ function adNHtml(A) {
       return `<div class="ad-li"><div><b>${K[0]} ${esc(n.title)}</b>${adStatus(n.starts_at, n.ends_at)}${n.target ? `<span class="ad-pill to">👤 ${esc(n.who || '?')}</span>` : ''}<small>${esc(n.body || '')}</small><small>${on ? (n.ends_at ? 'Näha kuni ' + adWhen(Date.parse(n.ends_at)) : 'Näha kuni lõpetad') : 'Lõppes ' + adWhen(Date.parse(n.ends_at))}</small></div>
         <div class="ad-act">${on ? `<button class="btn sm ghost" type="button" data-ad="nend" data-arg="${n.id}">⏹ Lõpeta</button>` : ''}<button class="btn sm ghost" type="button" data-ad="ndel" data-arg="${n.id}">🗑</button></div></div>` }).join('') || '<p class="lead">Teateid pole veel saadetud.</p>'}</div>`;
 }
-function adGift() { const baits = {}, res = {}; if (AF.gB && +AF.gBQ > 0) baits[AF.gB] = Math.round(+AF.gBQ); for (const [k, q] of Object.entries(AF.gR)) if (+q > 0) res[k] = Math.round(+q); return { title: AF.gT, msg: AF.gM, gold: Math.round(+AF.gG || 0), baits, res, personal: !!AF.gOne } }
+const AD_GRP = [['b1', '🪱', 'Söödad'], ['b0', '🎣', 'Landid'], ['i', '💎', 'Aarded'], ['mat', '🐟', 'Töökoja materjalid'], ['prod', '🏺', 'Töökoja tooted'], ['spice', '🧂', 'Vürtsid'], ['fuel', '🪵', 'Küttepuud']];
+function adCat() { const C = (GN.ad && GN.ad.cat) || {}, L = [];
+  (C.baits || []).filter(b => b.id !== 'leib').forEach(b => L.push({ key: 'b:' + b.id, g: b.c ? 'b1' : 'b0', name: b.name, one: !b.c }));
+  (C.items || []).forEach(i => L.push({ key: 'i:' + i.id, g: 'i', name: i.name }));
+  (C.mats || []).forEach(m => L.push({ key: 'm:' + m.id, g: m.kind, name: m.name }));
+  return L }
+function adThing(key) { const t = adCat().find(x => x.key === key), G = t && AD_GRP.find(x => x[0] === t.g); return { ic: G ? G[1] : '📦', name: t ? t.name : key.slice(2), one: t && t.one } }
+function adGift() { const baits = {}, items = {}, mats = {}, res = {}, things = [];
+  for (const [k, q] of Object.entries(AF.gX)) { const n = Math.round(+q); if (!(n > 0)) continue; const id = k.slice(2), T = adThing(k);
+    (k[0] === 'b' ? baits : k[0] === 'i' ? items : mats)[id] = n; things.push({ ic: T.ic, name: T.name, qty: n }) }
+  for (const [k, q] of Object.entries(AF.gR)) if (+q > 0) res[k] = Math.round(+q);
+  return { title: AF.gT, msg: AF.gM, gold: Math.round(+AF.gG || 0), baits, items, mats, res, things, personal: !!AF.gOne } }
+function adThingsHtml() { const cat = adCat(), sel = AF.gSel, T = sel ? adThing(sel) : null;
+  return `<div class="ad-q">Esemed (söödad, landid, aarded, töökoja asjad)</div>
+    <div class="ad-addrow"><select class="ad-inp" data-af="gSel"><option value="">— vali ese —</option>${AD_GRP.map(([g, ic, l]) => { const xs = cat.filter(x => x.g === g); return xs.length ? `<optgroup label="${ic} ${l}">${xs.map(x => `<option value="${x.key}" ${sel === x.key ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</optgroup>` : '' }).join('')}</select>
+      <input class="ad-inp" type="number" inputmode="numeric" min="1" max="100000" data-af="gSelQ" value="${T && T.one ? 1 : AF.gSelQ}" ${T && T.one ? 'disabled' : ''} aria-label="Kogus">
+      <button class="btn" type="button" data-ad="xadd" ${sel ? '' : 'disabled'}>➕ Lisa</button></div>
+    <div class="ad-chips" style="margin-top:8px"><button type="button" class="ad-chip" data-ad="xall" data-arg="i">💎 Kõik aarded × 1</button><button type="button" class="ad-chip" data-ad="xall" data-arg="spice">🧂 Kõik vürtsid × 5</button><button type="button" class="ad-chip" data-ad="xall" data-arg="fuel">🪵 Kõik küttepuud × 10</button></div>
+    ${Object.keys(AF.gX).length ? `<div class="ad-xs">${Object.entries(AF.gX).map(([k, q]) => { const t = adThing(k); return `<span class="ad-x">${t.ic} ${esc(t.name)} <b>× ${fmt(+q)}</b><button type="button" data-ad="xdel" data-arg="${k}" aria-label="Eemalda ${esc(t.name)}">✕</button></span>` }).join('')}</div>` : ''}` }
 function adGHtml(A) {
-  const st = adStart('gIn', 'gAt'), g = adGift(), empty = !g.gold && !Object.keys(g.baits).length && !Object.keys(g.res).length;
-  const baits = (FD.baits || []).filter(b => b.consumable);
+  const st = adStart('gIn', 'gAt'), g = adGift(), empty = !g.gold && !g.things.length && !Object.keys(g.res).length;
   return `<div class="fv-card"><h2>🎁 Uus kingitus</h2>
     <div class="ad-q">Valmis kingitused</div><div class="ad-chips">${AD_G_TPL.map((x, i) => `<button type="button" class="ad-chip" data-adtpl="g${i}">${x[0]}</button>`).join('')}</div>
     ${adWho('g')}
     <div class="ad-q">Pealkiri</div><input class="ad-inp" data-af="gT" maxlength="80" value="${esc(AF.gT)}" placeholder="nt Häid jõule!">
     <div class="ad-q">Sõnum</div><input class="ad-inp" data-af="gM" maxlength="400" value="${esc(AF.gM)}" placeholder="Aitäh, et mängite!">
-    <div class="ad-q">Mis kingituses on?</div><div class="ad-grid">
+    <div class="ad-q">Kuld ja kuningriigi varud</div><div class="ad-grid">
       <label>🪙 Kalastaja kuld<input class="ad-inp" type="number" inputmode="numeric" min="0" max="1000000" data-af="gG" value="${AF.gG}"></label>
-      <label>🪱 Sööt<select class="ad-inp" data-af="gB"><option value="">— ei midagi —</option>${baits.map(b => `<option value="${b.id}" ${AF.gB === b.id ? 'selected' : ''}>${esc(b.name)}</option>`).join('')}</select></label>
-      <label>Söödakogus<input class="ad-inp" type="number" inputmode="numeric" min="0" max="10000" data-af="gBQ" value="${AF.gBQ}"></label>
       ${GN_RES.map(([k, n]) => `<label>📦 ${n}<input class="ad-inp" type="number" inputmode="numeric" min="0" max="100000" data-af="gR.${k}" value="${AF.gR[k] || 0}"></label>`).join('')}</div>
+    ${adThingsHtml()}
     <div class="ad-q">Millal saab kätte?</div>${adTimeChips('gIn', 'gAt', true)}
     <div class="ad-q">Kui kaua saab vastu võtta?</div><div class="ad-chips">${[[24, '1 päev'], [72, '3 päeva'], [168, '1 nädal'], [0, 'Kuni lõpetan']].map(([v, l]) => `<button type="button" class="ad-chip ${+AF.gH === v ? 'on' : ''}" data-adset="gH" data-v="${v}">${l}</button>`).join('')}</div>
     <div class="ad-prev"><small>👀 Nii näevad mängijad kingitust:</small><div id="adGPrev">${gnGiftCard(g, true)}</div></div>
     ${AF.gOk ? `<div class="ad-ok"><p>Saadan kingituse ${AF.gTo ? `mängijale <b>${esc(AF.gTo.name)}</b>` : `<b>${fmt(A.players)} kalurile</b>`}${AF.gIn === 0 || AF.gIn === '0' ? '' : ' (' + adWhen(st) + ')'}. ${AF.gTo ? '' : 'Iga mängija saab selle ühe korra. '}Kas saadan?</p><div><button class="btn" type="button" data-ad="gadd" ${GN.busy ? 'disabled' : ''}>✅ Jah, saada</button><button class="btn ghost" type="button" data-adset="gOk" data-v="">Tagasi</button></div></div>`
-      : `<div class="ad-sum"><span>${AF.gOne && !AF.gTo ? 'Vali mängija' : empty ? 'Lisa kingitusse kulda, sööta või varusid' : isNaN(st) ? 'Vali aeg' : (AF.gTo ? esc(AF.gTo.name) + ' saab ' : 'Kõik saavad ') + (AF.gIn === 0 || AF.gIn === '0' ? 'kohe vastu võtta' : 'vastu võtta ' + adWhen(st))}</span><button class="btn" type="button" data-adset="gOk" data-v="1" ${empty || isNaN(st) || !AF.gT.trim() || (AF.gOne && !AF.gTo) ? 'disabled' : ''}>🎁 Saada kingitus</button></div>`}</div>
+      : `<div class="ad-sum"><span>${AF.gOne && !AF.gTo ? 'Vali mängija' : empty ? 'Lisa kingitusse kulda, esemeid või varusid' : isNaN(st) ? 'Vali aeg' : (AF.gTo ? esc(AF.gTo.name) + ' saab ' : 'Kõik saavad ') + (AF.gIn === 0 || AF.gIn === '0' ? 'kohe vastu võtta' : 'vastu võtta ' + adWhen(st))}</span><button class="btn" type="button" data-adset="gOk" data-v="1" ${empty || isNaN(st) || !AF.gT.trim() || (AF.gOne && !AF.gTo) ? 'disabled' : ''}>🎁 Saada kingitus</button></div>`}</div>
     <div class="fv-card"><h2>Saadetud kingitused</h2>${(A.gifts || []).map(x => { const on = !x.ends_at || Date.parse(x.ends_at) > Date.now();
       return `<div class="ad-li"><div><b>🎁 ${esc(x.title)}</b>${adStatus(x.starts_at, x.ends_at)}${x.target ? `<span class="ad-pill to">👤 ${esc(x.who || '?')}</span>` : ''}<small>${gnRewards(x).join(' · ')}</small><small>${x.target ? (x.claims ? '✅ vastu võetud' : '⏳ ootab vastuvõtmist') : `✅ ${fmt(x.claims)} / ${fmt(A.players)} mängijat võttis vastu`} · ${on ? (x.ends_at ? 'kuni ' + adWhen(Date.parse(x.ends_at)) : 'kuni lõpetad') : 'lõppenud'}</small></div>
         <div class="ad-act">${on ? `<button class="btn sm ghost" type="button" data-ad="gend" data-arg="${x.id}">⏹ Lõpeta</button>` : ''}<button class="btn sm ghost" type="button" data-ad="gdel" data-arg="${x.id}">🗑</button></div></div>` }).join('') || '<p class="lead">Kingitusi pole veel saadetud.</p>'}</div>`;
@@ -250,7 +272,7 @@ document.addEventListener('click', e => {
 // sisestus: kirjutamine uuendab ainult eelvaadet (fookus ei kao)
 document.addEventListener('input', e => { const el = e.target.closest('[data-af]'); if (!el) return; const k = el.dataset.af;
   if (k.startsWith('gR.')) AF.gR[k.slice(3)] = el.value; else AF[k] = el.value; AF.gOk = false; adPreview() });
-document.addEventListener('change', e => { const el = e.target.closest('[data-af]'); if (el && ['evAt', 'nAt', 'gAt', 'gB'].includes(el.dataset.af)) renderFV(true) });
+document.addEventListener('change', e => { const el = e.target.closest('[data-af]'); if (el && ['evAt', 'nAt', 'gAt', 'gSel'].includes(el.dataset.af)) renderFV(true) });
 document.addEventListener('focusin', e => { if (e.target.closest('[data-af]')) FV.busyUI = 'ad' });
 document.addEventListener('focusout', e => { if (e.target.closest('[data-af]') && FV.busyUI === 'ad') FV.busyUI = false });
 document.addEventListener('click', e => {
@@ -263,12 +285,15 @@ document.addEventListener('click', e => {
     renderFV(true); return }
   const t = e.target.closest('[data-adtpl]');
   if (t) { const id = t.dataset.adtpl, tp = (id[0] === 'n' ? AD_N_TPL : AD_G_TPL)[+id.slice(1)][1]; Object.assign(AF, JSON.parse(JSON.stringify(tp)), { gOk: false });
-    if (id[0] === 'g' && !(FD.bait || {})[AF.gB]) AF.gB = ''; renderFV(true); return }
+    renderFV(true); return }
   const b = e.target.closest('[data-ad]'); if (b && !b.disabled) adAct(b.dataset.ad, b.dataset.arg);
 });
 async function adAct(a, arg) {
   if (GN.busy) return; let fn, args, done;
   if (a === 'evcancel') { AF.edit = null; renderFV(true); return }
+  if (a === 'xadd') { if (!AF.gSel) return; const T = adThing(AF.gSel), q = T.one ? 1 : Math.max(1, Math.round(+AF.gSelQ || 1)); AF.gX[AF.gSel] = T.one ? 1 : (+AF.gX[AF.gSel] || 0) + q; AF.gSel = ''; AF.gSelQ = 1; AF.gOk = false; renderFV(true); return }
+  if (a === 'xdel') { delete AF.gX[arg]; AF.gOk = false; renderFV(true); return }
+  if (a === 'xall') { const q = { i: 1, spice: 5, fuel: 10 }[arg] || 1; adCat().filter(x => x.g === arg).forEach(x => AF.gX[x.key] = (+AF.gX[x.key] || 0) + q); AF.gOk = false; renderFV(true); return }
   if (a === 'evedit') { const e = (GN.ad.events || []).find(x => String(x.slot) === String(arg)); if (!e) return;
     Object.assign(AF, { edit: e.slot, evKind: e.kind, evIn: 'oma', evAt: adLocalIso(Math.max(Date.parse(e.start), Date.now() + 6e4)), evDur: e.dur ? String(e.dur / 60) : '', evSpot: e.spot || '' });
     renderFV(true); const fv = document.getElementById('fishView'), c = document.querySelector('.ad-seg'); if (fv && c) fv.scrollTop = Math.max(0, c.offsetTop - 10); return }
@@ -281,8 +306,8 @@ async function adAct(a, arg) {
     fn = 'admin_notice_add'; args = { p_title: AF.nT, p_body: AF.nB, p_kind: AF.nK, p_hours: +AF.nH, p_start: +AF.nIn === 0 && AF.nIn !== 'oma' ? null : new Date(st).toISOString(), p_target: AF.nOne && AF.nTo ? AF.nTo.id : null };
     done = () => { toast(args.p_start ? '📣 Teade planeeritud' : AF.nTo && args.p_target ? `📣 Teade saadetud: ${AF.nTo.name}` : '📣 Teade saadetud kõigile', 'good'); Object.assign(AF, { nT: '', nB: '' }) } }
   else if (a === 'gadd') { const st = adStart('gIn', 'gAt'), g = adGift();
-    fn = 'admin_gift_add'; args = { p_title: g.title, p_msg: g.msg, p_gold: g.gold, p_baits: g.baits, p_res: g.res, p_hours: +AF.gH, p_start: +AF.gIn === 0 && AF.gIn !== 'oma' ? null : new Date(st).toISOString(), p_target: AF.gOne && AF.gTo ? AF.gTo.id : null };
-    done = () => { toast(args.p_start ? '🎁 Kingitus planeeritud' : AF.gTo && args.p_target ? `🎁 Kingitus saadetud: ${AF.gTo.name}` : '🎁 Kingitus saadetud kõigile', 'gold'); Object.assign(AF, { gT: '', gM: '', gG: 0, gB: '', gBQ: 0, gR: {}, gOk: false }) } }
+    fn = 'admin_gift_add'; args = { p_title: g.title, p_msg: g.msg, p_gold: g.gold, p_baits: g.baits, p_res: g.res, p_items: g.items, p_mats: g.mats, p_hours: +AF.gH, p_start: +AF.gIn === 0 && AF.gIn !== 'oma' ? null : new Date(st).toISOString(), p_target: AF.gOne && AF.gTo ? AF.gTo.id : null };
+    done = () => { toast(args.p_start ? '🎁 Kingitus planeeritud' : AF.gTo && args.p_target ? `🎁 Kingitus saadetud: ${AF.gTo.name}` : '🎁 Kingitus saadetud kõigile', 'gold'); Object.assign(AF, { gT: '', gM: '', gG: 0, gX: {}, gSel: '', gSelQ: 1, gR: {}, gOk: false }) } }
   else if (a === 'nend' || a === 'gend') { fn = 'admin_end'; args = { p_what: a === 'nend' ? 'notice' : 'gift', p_id: +arg }; done = () => toast(a === 'nend' ? 'Teade lõpetatud' : 'Kingitus lõpetatud', 'good') }
   else if (a === 'ndel') { fn = 'admin_notice_del'; args = { p_id: +arg }; done = () => toast('Teade kustutatud', 'good') }
   else if (a === 'gdel') { fn = 'admin_gift_del'; args = { p_id: +arg }; done = () => toast('Kingitus kustutatud', 'good') }

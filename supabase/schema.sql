@@ -2051,7 +2051,10 @@ create table if not exists public.wev_override (slot bigint primary key, kind te
 alter table public.wev_override add column if not exists dur int;
 -- teade / kingitus ühele mängijale (null = kõigile)
 alter table public.game_notice add column if not exists target uuid references auth.users(id) on delete cascade;
-alter table public.game_gift add column if not exists target uuid references auth.users(id) on delete cascade; -- omaniku valitud kestus sekundites (null = tavaline)
+alter table public.game_gift add column if not exists target uuid references auth.users(id) on delete cascade;
+-- kingituse esemed: aarded (fish_items) ja töökoja asjad (fish_mats)
+alter table public.game_gift add column if not exists items jsonb not null default '{}';
+alter table public.game_gift add column if not exists mats jsonb not null default '{}'; -- omaniku valitud kestus sekundites (null = tavaline)
 create table if not exists public.game_notice (id bigserial primary key, title text not null, body text not null default '', kind text not null default 'info',
   starts_at timestamptz not null default now(), ends_at timestamptz, created_at timestamptz not null default now());
 create table if not exists public.game_gift (id bigserial primary key, title text not null, msg text not null default '', gold int not null default 0,
@@ -8283,6 +8286,12 @@ end $$;
 -- 6z-haldus. Omaniku haldus ja kõigile nähtavad teated / kingitused
 -- ---------------------------------------------------------------------
 create or replace function public.fx_is_admin(u uuid) returns boolean language sql stable as $$ select exists(select 1 from public.app_admins where user_id = u) $$;
+-- kingituse sisu loetava nimekirjana (nimi + kogus), et mängija kaart näeks kõike
+create or replace function public.fx_gift_things(g public.game_gift) returns jsonb language sql stable as $$
+  select coalesce(jsonb_agg(x order by x ->> 'o'), '[]') from (
+    select jsonb_build_object('o', '1' || lpad(b.sort::text, 5, '0'), 'ic', case when b.consumable then '🪱' else '🎣' end, 'name', b.name, 'qty', (g.baits ->> b.id)::int) x from public.fish_baits b where g.baits ? b.id
+    union all select jsonb_build_object('o', '2' || lpad(i.sort::text, 5, '0'), 'ic', '💎', 'name', i.name, 'qty', (g.items ->> i.id)::int) from public.fish_items i where g.items ? i.id
+    union all select jsonb_build_object('o', '3' || m.kind || lpad(m.sort::text, 5, '0'), 'ic', case m.kind when 'fuel' then '🪵' when 'spice' then '🧂' when 'prod' then '🏺' else '🐟' end, 'name', m.name, 'qty', (g.mats ->> m.id)::int) from public.fish_mats m where g.mats ? m.id) t $$;
 create or replace function public.fx_admin() returns uuid language plpgsql stable as $$
 declare u uuid := fx_uid(); begin if not fx_is_admin(u) then raise exception 'See on ainult mängu omanikule'; end if; return u; end $$;
 create or replace function public.admin_state() returns jsonb language plpgsql security definer set search_path = public as $$
@@ -8297,7 +8306,10 @@ begin
   end loop;
   return jsonb_build_object('now', now(), 'events', ev,
     'notices', (select coalesce(jsonb_agg(to_jsonb(x) || jsonb_build_object('who', (select name from profiles where id = x.target)) order by x.id desc), '[]') from (select * from game_notice order by id desc limit 30) x),
-    'gifts', (select coalesce(jsonb_agg(to_jsonb(x) || jsonb_build_object('claims', (select count(*) from game_gift_claim c where c.gift_id = x.id), 'who', (select name from profiles where id = x.target)) order by x.id desc), '[]') from (select * from game_gift order by id desc limit 30) x),
+    'gifts', (select coalesce(jsonb_agg(to_jsonb(x) || jsonb_build_object('claims', (select count(*) from game_gift_claim c where c.gift_id = x.id), 'things', fx_gift_things(x), 'who', (select name from profiles where id = x.target)) order by x.id desc), '[]') from (select * from game_gift order by id desc limit 30) x),
+    'cat', jsonb_build_object('items', (select coalesce(jsonb_agg(jsonb_build_object('id', id, 'name', name, 'r', rarity) order by sort), '[]') from fish_items),
+      'mats', (select coalesce(jsonb_agg(jsonb_build_object('id', id, 'name', name, 'r', rarity, 'kind', kind) order by kind, sort), '[]') from fish_mats),
+      'baits', (select coalesce(jsonb_agg(jsonb_build_object('id', id, 'name', name, 'c', consumable) order by sort), '[]') from fish_baits)),
     'players', (select count(*) from fishers), 'active', (select count(distinct user_id) from fish_catches where caught_at > now() - interval '7 days'));
 end $$;
 -- sündmus: p_kind 'none' = eemalda, 'auto' = tagasi automaatseks, muidu torm / udu / parv / valitseja / onn alates p_start
@@ -8336,14 +8348,19 @@ create or replace function public.admin_notice_del(p_id bigint) returns jsonb la
 declare u uuid := fx_admin(); begin delete from game_notice where id = p_id; return admin_state(); end $$;
 drop function if exists public.admin_gift_add(text, text, int, jsonb, jsonb, int);
 drop function if exists public.admin_gift_add(text, text, int, jsonb, jsonb, int, timestamptz);
-create or replace function public.admin_gift_add(p_title text, p_msg text, p_gold int, p_baits jsonb, p_res jsonb, p_hours int default 72, p_start timestamptz default null, p_target uuid default null) returns jsonb language plpgsql security definer set search_path = public as $$
+drop function if exists public.admin_gift_add(text, text, int, jsonb, jsonb, int, timestamptz, uuid);
+create or replace function public.admin_gift_add(p_title text, p_msg text, p_gold int, p_baits jsonb, p_res jsonb, p_hours int default 72, p_start timestamptz default null, p_target uuid default null,
+  p_items jsonb default '{}', p_mats jsonb default '{}') returns jsonb language plpgsql security definer set search_path = public as $$
 declare u uuid := fx_admin(); k text; st timestamptz := greatest(now(), coalesce(p_start, now()));
 begin
   if coalesce(trim(p_title), '') = '' then raise exception 'Kingitusel peab olema pealkiri'; end if;
   if coalesce(p_gold, 0) < 0 or coalesce(p_gold, 0) > 1000000 then raise exception 'Kulla kogus peab olema 0 … 1 000 000'; end if;
   for k in select jsonb_object_keys(coalesce(p_baits, '{}')) loop if not exists(select 1 from fish_baits where id = k) then raise exception 'Tundmatu sööt %', k; end if; end loop;
+  for k in select jsonb_object_keys(coalesce(p_items, '{}')) loop if not exists(select 1 from fish_items where id = k) then raise exception 'Tundmatu ese %', k; end if; end loop;
+  for k in select jsonb_object_keys(coalesce(p_mats, '{}')) loop if not exists(select 1 from fish_mats where id = k) then raise exception 'Tundmatu materjal %', k; end if; end loop;
   if p_target is not null and not exists (select 1 from profiles where id = p_target) then raise exception 'Sellist mängijat ei leitud'; end if;
-  insert into game_gift(title, msg, gold, baits, res, starts_at, target, ends_at) values (left(trim(p_title), 80), left(coalesce(p_msg, ''), 400), coalesce(p_gold, 0), coalesce(p_baits, '{}'), coalesce(p_res, '{}'), st, p_target,
+  insert into game_gift(title, msg, gold, baits, res, items, mats, starts_at, target, ends_at) values (left(trim(p_title), 80), left(coalesce(p_msg, ''), 400), coalesce(p_gold, 0), coalesce(p_baits, '{}'), coalesce(p_res, '{}'),
+    coalesce(p_items, '{}'), coalesce(p_mats, '{}'), st, p_target,
     case when coalesce(p_hours, 0) > 0 then st + make_interval(hours => least(p_hours, 24 * 60)) end);
   return admin_state();
 end $$;
@@ -8372,7 +8389,7 @@ begin
   return jsonb_build_object('admin', fx_is_admin(u),
     'notices', (select coalesce(jsonb_agg(jsonb_build_object('id', id, 'title', title, 'body', body, 'kind', kind, 'at', starts_at, 'until', ends_at, 'personal', target is not null) order by id desc), '[]')
       from game_notice where starts_at <= now() and (ends_at is null or ends_at > now()) and (target is null or target = u)),
-    'gifts', (select coalesce(jsonb_agg(jsonb_build_object('id', g.id, 'title', g.title, 'msg', g.msg, 'gold', g.gold, 'baits', g.baits, 'res', g.res, 'until', g.ends_at, 'personal', g.target is not null) order by g.id), '[]')
+    'gifts', (select coalesce(jsonb_agg(jsonb_build_object('id', g.id, 'title', g.title, 'msg', g.msg, 'gold', g.gold, 'baits', g.baits, 'res', g.res, 'things', fx_gift_things(g), 'until', g.ends_at, 'personal', g.target is not null) order by g.id), '[]')
       from game_gift g where (g.target is null or g.target = u) and g.starts_at <= now() and (g.ends_at is null or g.ends_at > now()) and not exists (select 1 from game_gift_claim c where c.gift_id = g.id and c.user_id = u)));
 end $$;
 create or replace function public.gift_claim(p_id bigint) returns jsonb language plpgsql security definer set search_path = public as $$
@@ -8385,7 +8402,13 @@ begin
   if not found then raise exception 'Oled selle kingituse juba kätte saanud'; end if;
   if g.gold > 0 then update fishers set gold = gold + g.gold where user_id = u; end if;
   for k in select jsonb_object_keys(g.baits) loop
-    update fishers set baits = jsonb_set(baits, array[k], to_jsonb(coalesce((baits ->> k)::int, 0) + (g.baits ->> k)::int)) where user_id = u;
+    if coalesce((select consumable from fish_baits where id = k), true) then
+      update fishers set baits = jsonb_set(baits, array[k], to_jsonb(coalesce((baits ->> k)::int, 0) + (g.baits ->> k)::int)) where user_id = u;
+    else update fishers set baits = baits || jsonb_build_object(k, 1) where user_id = u; end if; -- lant: lihtsalt omandisse
+  end loop;
+  for k in select jsonb_object_keys(g.items) loop perform fx_give_item(u, k, (g.items ->> k)::int); end loop;
+  for k in select jsonb_object_keys(g.mats) loop
+    insert into fisher_mats(user_id, mat, qty) values (u, k, (g.mats ->> k)::int) on conflict (user_id, mat) do update set qty = fisher_mats.qty + excluded.qty;
   end loop;
   if g.res <> '{}'::jsonb then perform fx_inbox(u, g.res, g.title); end if;
   return game_news() || jsonb_build_object('claimed', to_jsonb(g));
